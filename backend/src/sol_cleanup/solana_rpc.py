@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any
 
 import httpx
@@ -14,7 +15,12 @@ class SolanaRPC:
         self.url = url
 
     async def _call(self, method: str, params: list[Any]) -> Any:
-        resp = await self.http.post(self.url, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+        payload = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+        for delay in (1, 2, 4, None):
+            resp = await self.http.post(self.url, json=payload)
+            if resp.status_code != 429 or delay is None:
+                break
+            await asyncio.sleep(delay)
         resp.raise_for_status()
         body = resp.json()
         if "error" in body:
