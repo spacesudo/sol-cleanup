@@ -1,2 +1,82 @@
-# sol-cleanup
-Solana wallet cleanup: find dead/risky tokens with Coingecko data, sell dust, close accounts to reclaim rent
+# Sol Cleanup
+
+Find the dead tokens in your Solana wallet, sell the dust, and get your rent back.
+
+Every Solana token account locks about 0.002 SOL of rent. Most wallets carry dozens of accounts for airdropped scams, rugged memecoins and dust worth less than the fee to sell. Sol Cleanup scans a wallet, uses Coingecko onchain data to sort every token, and builds the transactions to clean it up. You review the list and sign in your own wallet. Nothing is ever signed server-side.
+
+| Category | Meaning | Action |
+|---|---|---|
+| Dead | No price, under $1,000 of liquidity, honeypot, or worth less than a swap fee | Burn the balance and close the account |
+| Empty | Zero balance (or wrapped SOL) | Close the account |
+| Sellable | Has real liquidity | Swap to USDC via Jupiter, then close |
+| Risky | Sellable, but mint/freeze authority is live or the top 10 holders own over 70% | Same as sellable, with the warnings shown |
+| Kept | Worth $25 or more, or USDC | Never touched |
+| Blocked | Frozen by the issuer, or holding withheld Token-2022 fees | Can't be closed |
+
+## How Coingecko API is used
+
+All market, security and liquidity data comes from the Coingecko onchain API (Solana network `solana`):
+
+| Endpoint | Used for |
+|---|---|
+| `GET /onchain/wallets/{address}/balances` | Price, holding value and total liquidity for every token in the wallet |
+| `GET /onchain/networks/solana/tokens/{address}/info` | Mint/freeze authority, honeypot flag, GT score, top-10 holder share |
+| `GET /onchain/networks/solana/tokens/{address}/pools` | Pool count, liquidity and 24h volume, to separate sellable from dead |
+| `GET /onchain/simple/networks/solana/token_price/{addresses}` | Fallback prices for tokens missing from the balances response |
+| `GET /onchain/wallets/{address}/pnl` | What the user paid for tokens that are now dead |
+
+Before any swap, the Jupiter quote is compared with the Coingecko price. If the quote is more than 5% worse, the swap is skipped and the reason is shown. Token info and pool responses are cached (Redis or in-memory, 15 minutes) so rescans cost almost no API calls. Data is attributed to CoinGecko in the UI.
+
+## How Solana is used
+
+- Token accounts (SPL Token and Token-2022) are read from a Solana RPC node with `getTokenAccountsByOwner`.
+- The backend builds unsigned transactions: `BurnChecked` + `CloseAccount` for dead tokens, `CloseAccount` for empty ones, packed into as few transactions as fit Solana's 1,232-byte limit. Rent goes back to the owner.
+- Sellable tokens are swapped to USDC with Jupiter swap transactions. After the swaps confirm, the emptied accounts are closed in a second step.
+- The user connects any Wallet Standard wallet (Phantom, Solflare, Backpack) and signs everything with `signAllTransactions`.
+
+## Run it
+
+Requirements: Python 3.13 with [uv](https://docs.astral.sh/uv/), Node 20+.
+
+```bash
+git clone https://github.com/spacesudo/sol-cleanup && cd sol-cleanup
+cp .env.example backend/.env   # add your COINGECKO_API_KEY
+
+# build the UI once; the backend serves it
+cd frontend && npm install && npm run build && cd ..
+
+cd backend && uv sync && uv run uvicorn sol_cleanup.main:app --port 8000
+```
+
+Open http://localhost:8000. Paste any Solana address to see its report, or connect your wallet to clean it up.
+
+For frontend development, run `npm run dev` in `frontend/` (port 5173, proxies `/api` to port 8000).
+
+### Tests
+
+```bash
+cd backend && uv run pytest && uv run ruff check .
+```
+
+## API
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/wallet/{address}/report` | Classified list of every token account, with reasons and reclaimable rent |
+| `POST /api/cleanup/build` | Body `{"owner", "accounts": [token account pubkeys]}`. Returns unsigned base64 swap and close transactions, plus skipped accounts with reasons |
+
+The build endpoint re-scans the wallet server-side and only acts on accounts its own classification allows, so a client can't make it burn a kept token.
+
+## Project layout
+
+```
+backend/src/sol_cleanup/
+  coingecko.py   Coingecko onchain client and response parsing
+  solana_rpc.py  Token account scan and blockhash
+  classify.py    Dead / sellable / risky / kept rules
+  txbuilder.py   Burn and close instructions, size-limited packing
+  jupiter.py     Quote and swap transactions
+  service.py     Report and build orchestration
+  main.py        FastAPI app
+frontend/src/    React + Solana wallet-adapter UI
+```

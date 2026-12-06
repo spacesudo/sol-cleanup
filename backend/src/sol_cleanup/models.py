@@ -1,0 +1,106 @@
+from enum import StrEnum
+
+from pydantic import BaseModel
+
+
+class Category(StrEnum):
+    EMPTY = "empty"
+    SELLABLE = "sellable"
+    RISKY = "risky"
+    DEAD = "dead"
+    KEEP = "keep"
+    BLOCKED = "blocked"
+
+
+class Action(StrEnum):
+    CLOSE = "close"
+    SWAP = "swap"
+    BURN_CLOSE = "burn_close"
+    NONE = "none"
+
+
+class TokenAccount(BaseModel):
+    pubkey: str
+    mint: str
+    program_id: str
+    amount_raw: int
+    decimals: int
+    lamports: int
+    frozen: bool = False
+    withheld_fees: int = 0
+
+
+class Security(BaseModel):
+    mint_authority: bool | None = None
+    freeze_authority: bool | None = None
+    is_honeypot: bool | None = None
+    gt_score: float | None = None
+    top10_holder_pct: float | None = None
+    holder_count: int | None = None
+    developer_holding_pct: float | None = None
+
+
+class Liquidity(BaseModel):
+    pool_count: int = 0
+    reserve_usd: float = 0
+    volume_h24_usd: float = 0
+    top_pool_address: str | None = None
+    top_pool_created_at: str | None = None
+
+
+class MarketData(BaseModel):
+    name: str | None = None
+    symbol: str | None = None
+    image_url: str | None = None
+    price_usd: float | None = None
+    value_usd: float | None = None
+    total_reserve_usd: float | None = None
+    security: Security | None = None
+    liquidity: Liquidity | None = None
+    realized_pnl_usd: float | None = None
+    unrealized_pnl_usd: float | None = None
+    total_buy_usd: float | None = None
+
+
+class TokenReport(BaseModel):
+    account: TokenAccount
+    market: MarketData
+    category: Category
+    action: Action
+    reasons: list[str]
+    rent_lamports: int
+
+
+class ReportSummary(BaseModel):
+    token_accounts: int
+    counts: dict[Category, int]
+    reclaimable_rent_lamports: int
+    sellable_value_usd: float
+    spent_on_dead_usd: float
+
+
+class WalletReport(BaseModel):
+    owner: str
+    tokens: list[TokenReport]
+    summary: ReportSummary
+    attribution: str = "Market data by CoinGecko (https://www.coingecko.com/en/api)"
+
+
+class BuildRequest(BaseModel):
+    owner: str
+    accounts: list[str]
+
+
+class SkippedAccount(BaseModel):
+    account: str
+    reason: str
+
+
+class BuildResponse(BaseModel):
+    swap_transactions: list[str]
+    close_transactions: list[str]
+    swap_accounts: list[str]
+    close_accounts: list[str]
+    skipped: list[SkippedAccount]
+    expected_usdc: float
+    rent_lamports: int

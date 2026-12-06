@@ -1,0 +1,54 @@
+from typing import Any
+
+import httpx
+
+from .models import TokenAccount
+
+TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+
+
+class SolanaRPC:
+    def __init__(self, http: httpx.AsyncClient, url: str):
+        self.http = http
+        self.url = url
+
+    async def _call(self, method: str, params: list[Any]) -> Any:
+        resp = await self.http.post(self.url, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+        resp.raise_for_status()
+        body = resp.json()
+        if "error" in body:
+            raise RuntimeError(f"RPC {method} failed: {body['error']}")
+        return body["result"]
+
+    async def token_accounts(self, owner: str) -> list[TokenAccount]:
+        accounts: list[TokenAccount] = []
+        for program in (TOKEN_PROGRAM, TOKEN_2022_PROGRAM):
+            result = await self._call(
+                "getTokenAccountsByOwner", [owner, {"programId": program}, {"encoding": "jsonParsed"}]
+            )
+            for item in result["value"]:
+                accounts.append(parse_token_account(item, program))
+        return accounts
+
+    async def latest_blockhash(self) -> str:
+        result = await self._call("getLatestBlockhash", [{"commitment": "confirmed"}])
+        return result["value"]["blockhash"]
+
+
+def parse_token_account(item: dict[str, Any], program: str) -> TokenAccount:
+    info = item["account"]["data"]["parsed"]["info"]
+    withheld = 0
+    for ext in info.get("extensions") or []:
+        if ext.get("extension") == "transferFeeAmount":
+            withheld = int(ext.get("state", {}).get("withheldAmount", 0))
+    return TokenAccount(
+        pubkey=item["pubkey"],
+        mint=info["mint"],
+        program_id=program,
+        amount_raw=int(info["tokenAmount"]["amount"]),
+        decimals=info["tokenAmount"]["decimals"],
+        lamports=item["account"]["lamports"],
+        frozen=info.get("state") == "frozen",
+        withheld_fees=withheld,
+    )
