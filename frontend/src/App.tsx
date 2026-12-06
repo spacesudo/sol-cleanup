@@ -43,6 +43,8 @@ export default function App() {
       const on = new Set(SECTIONS.filter((s) => s.defaultOn).map((s) => s.category))
       setSelected(new Set(r.tokens.filter((t) => on.has(t.category) && t.action !== 'none').map((t) => t.account.pubkey)))
     } catch (e) {
+      setReport(null)
+      setSelected(new Set())
       setError((e as Error).message)
     } finally {
       setStatus(null)
@@ -124,11 +126,11 @@ export default function App() {
         className="scan"
         onSubmit={(e) => {
           e.preventDefault()
-          if (address) scan(address)
+          if (address.trim()) scan(address)
         }}
       >
         <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Connect a wallet or paste any Solana address" />
-        <button disabled={busy || !address}>Scan</button>
+        <button disabled={busy || !address.trim()}>Scan</button>
       </form>
 
       {status && <p className="status">{status}</p>}
