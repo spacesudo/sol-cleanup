@@ -1,0 +1,136 @@
+import httpx
+import pytest
+import respx
+from fastapi.testclient import TestClient
+
+from sol_cleanup import main
+from sol_cleanup.config import Settings
+from sol_cleanup.solana_rpc import TOKEN_2022_PROGRAM, TOKEN_PROGRAM
+
+from .conftest import MINT, OWNER
+
+CG = "https://pro-api.coingecko.com/api/v3"
+RPC = "https://rpc.test"
+JUP = "https://jup.test"
+DEAD_MINT = "8J69rbLTzWWgUJziFY8jeu5tDwEPBwUz4pKBMr5rpump"
+
+
+def token_account(pubkey: str, mint: str, amount: int) -> dict:
+    return {
+        "pubkey": pubkey,
+        "account": {
+            "lamports": 2_039_280,
+            "data": {
+                "parsed": {
+                    "info": {
+                        "mint": mint,
+                        "state": "initialized",
+                        "tokenAmount": {"amount": str(amount), "decimals": 6},
+                    }
+                }
+            },
+        },
+    }
+
+
+ACCOUNTS = [
+    token_account("15ayAdh4NbuUd2esBCHNuM8XUrTZBKkxY3YzRFRjKat", MINT, 2_000_000),
+    token_account("1FVw93L21bKpMXNe8Ue5a7m8inuYVMpup6zXJtYTjdu", DEAD_MINT, 5_000_000),
+]
+
+
+def rpc_handler(request: httpx.Request) -> httpx.Response:
+    body = request.read().decode()
+    if "getLatestBlockhash" in body:
+        return httpx.Response(
+            200, json={"result": {"value": {"blockhash": "EkSnNWid2cvwEVnVx9aBqawnmiCNiDgp3gUdkDPTKN1N"}}}
+        )
+    value = ACCOUNTS if TOKEN_PROGRAM in body else []
+    assert TOKEN_PROGRAM in body or TOKEN_2022_PROGRAM in body
+    return httpx.Response(200, json={"result": {"value": value}})
+
+
+def mock_upstreams(router: respx.MockRouter, quote_out: int = 1_990_000) -> None:
+    router.post(RPC).mock(side_effect=rpc_handler)
+    router.get(f"{CG}/onchain/wallets/{OWNER}/balances").respond(
+        json={
+            "data": {
+                "attributes": {
+                    "balances": [
+                        {
+                            "address": MINT,
+                            "symbol": "LIVE",
+                            "price_usd": "1.0",
+                            "value_usd": "2.0",
+                            "total_reserve_in_usd": "90000",
+                        },
+                        {"address": DEAD_MINT, "symbol": "DEAD", "price_usd": None, "value_usd": None},
+                    ]
+                }
+            }
+        }
+    )
+    router.get(f"{CG}/onchain/wallets/{OWNER}/pnl").respond(
+        json={"data": {"attributes": {"token_stats": [{"address": DEAD_MINT, "total_buy_usd": "120.5"}]}}}
+    )
+    router.get(f"{CG}/onchain/networks/solana/tokens/{MINT}/info").respond(
+        json={"data": {"attributes": {"mint_authority": "no", "freeze_authority": "no", "is_honeypot": "no"}}}
+    )
+    router.get(f"{CG}/onchain/networks/solana/tokens/{DEAD_MINT}/info").respond(404)
+    router.get(f"{CG}/onchain/networks/solana/tokens/{MINT}/pools").respond(
+        json={"data": [{"attributes": {"reserve_in_usd": "90000", "volume_usd": {"h24": "5000"}}}]}
+    )
+    router.get(f"{CG}/onchain/networks/solana/tokens/{DEAD_MINT}/pools").respond(json={"data": []})
+    router.get(url__startswith=f"{CG}/onchain/simple/networks/solana/token_price/").respond(
+        json={"data": {"attributes": {"token_prices": {}}}}
+    )
+    router.get(f"{JUP}/quote").respond(json={"outAmount": str(quote_out), "inAmount": "2000000"})
+    router.post(f"{JUP}/swap").respond(json={"swapTransaction": "c3dhcA=="})
+
+
+@pytest.fixture
+def client(monkeypatch):
+    s = Settings(_env_file=None, coingecko_api_key="k", solana_rpc_url=RPC, jupiter_base_url=JUP)
+    monkeypatch.setattr(main, "get_settings", lambda: s)
+    with TestClient(main.app) as c:
+        yield c
+
+
+@respx.mock(assert_all_mocked=True, assert_all_called=False)
+def test_report(client, respx_mock):
+    mock_upstreams(respx_mock)
+    resp = client.get(f"/api/wallet/{OWNER}/report")
+    assert resp.status_code == 200
+    body = resp.json()
+    cats = {t["market"]["symbol"]: (t["category"], t["action"]) for t in body["tokens"]}
+    assert cats == {"LIVE": ("sellable", "swap"), "DEAD": ("dead", "burn_close")}
+    assert body["summary"]["spent_on_dead_usd"] == 120.5
+    assert body["summary"]["reclaimable_rent_lamports"] == 2 * 2_039_280
+    assert "CoinGecko" in body["attribution"]
+
+
+@respx.mock(assert_all_mocked=True, assert_all_called=False)
+def test_build_swaps_and_closes(client, respx_mock):
+    mock_upstreams(respx_mock)
+    resp = client.post(
+        "/api/cleanup/build",
+        json={"owner": OWNER, "accounts": [a["pubkey"] for a in ACCOUNTS] + ["NotMine111"]},
+    )
+    body = resp.json()
+    assert body["swap_transactions"] == ["c3dhcA=="]
+    assert len(body["close_transactions"]) == 1
+    assert body["close_accounts"] == [ACCOUNTS[1]["pubkey"]]
+    assert body["expected_usdc"] == 1.99
+    assert [s["account"] for s in body["skipped"]] == ["NotMine111"]
+
+
+@respx.mock(assert_all_mocked=True, assert_all_called=False)
+def test_build_skips_swap_when_quote_is_far_below_coingecko(client, respx_mock):
+    mock_upstreams(respx_mock, quote_out=1_500_000)  # $1.50 vs $2.00 expected
+    body = client.post("/api/cleanup/build", json={"owner": OWNER, "accounts": [ACCOUNTS[0]["pubkey"]]}).json()
+    assert body["swap_transactions"] == []
+    assert "below the Coingecko price" in body["skipped"][0]["reason"]
+
+
+def test_invalid_address(client):
+    assert client.get("/api/wallet/not-an-address/report").status_code == 400

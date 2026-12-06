@@ -1,0 +1,29 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    coingecko_api_key: str = ""
+    coingecko_base_url: str = "https://pro-api.coingecko.com/api/v3"
+    solana_rpc_url: str = "https://api.mainnet-beta.solana.com"
+    jupiter_base_url: str = "https://lite-api.jup.ag/swap/v1"
+    redis_url: str = ""
+    cache_ttl_seconds: int = 900
+    max_tokens: int = 150
+    cors_origins: list[str] = ["http://localhost:5173"]
+
+    # Classification thresholds (USD unless noted)
+    min_liquidity_usd: float = 1_000
+    min_sell_value_usd: float = 0.10
+    keep_value_usd: float = 25
+    max_top10_holder_pct: float = 70
+    max_quote_gap_pct: float = 5
+    swap_slippage_bps: int = 100
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
