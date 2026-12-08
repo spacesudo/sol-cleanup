@@ -6,6 +6,7 @@ export interface TokenReport {
   market: {
     name: string | null
     symbol: string | null
+    image_url: string | null
     price_usd: number | null
     value_usd: number | null
     liquidity: { reserve_usd: number; pool_count: number } | null
