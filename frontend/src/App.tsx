@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useConnection, useWallet } from '@solana/wallet-adapter-react'
-import { WalletMultiButton } from '@solana/wallet-adapter-react-ui'
 import { buildCleanup, fetchReport, type Category, type TokenReport, type WalletReport } from './api'
 import { signAndSend } from './cleanup'
+import Footer from './Footer'
+import Nav from './Nav'
+import { short, usd } from './format'
 
 const LAMPORTS_PER_SOL = 1e9
 const SECTIONS: { category: Category; title: string; blurb: string; defaultOn: boolean }[] = [
@@ -14,10 +16,7 @@ const SECTIONS: { category: Category; title: string; blurb: string; defaultOn: b
   { category: 'blocked', title: 'Blocked', blurb: "Can't be closed right now.", defaultOn: false },
 ]
 
-const usd = (v: number | null | undefined) =>
-  v == null ? '—' : v >= 1 ? `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : `$${v.toPrecision(2)}`
 const sol = (lamports: number) => `${(lamports / LAMPORTS_PER_SOL).toFixed(4)} SOL`
-const short = (s: string) => `${s.slice(0, 4)}…${s.slice(-4)}`
 
 type Result = { usdc: number; rent: number; signatures: string[]; failed: number; skipped: string[] }
 
@@ -51,6 +50,14 @@ export default function App() {
       setBusy(false)
     }
   }, [])
+
+  useEffect(() => {
+    const owner = new URLSearchParams(window.location.search).get('scan')
+    if (owner) {
+      setAddress(owner)
+      scan(owner)
+    }
+  }, [scan])
 
   useEffect(() => {
     if (publicKey) {
@@ -118,13 +125,7 @@ export default function App() {
   const counts = report?.summary.counts
   return (
     <div className="page">
-      <header className="nav">
-        <div className="brand">
-          <span className="logo" />
-          Sol Cleanup
-        </div>
-        <WalletMultiButton />
-      </header>
+      <Nav active="cleanup" />
 
       <section className={report ? 'hero compact' : 'hero'}>
         {!report && (
@@ -189,6 +190,7 @@ export default function App() {
                 {report.summary.token_accounts} token accounts in {short(report.owner)}
                 {report.summary.spent_on_dead_usd > 0 && ` · you paid ${usd(report.summary.spent_on_dead_usd)} for the dead ones`}
               </p>
+              <a className="link" href={`/w/${report.owner}`}>See where the money went →</a>
               {(rentFee > 0 || swapFee > 0) && (
                 <p className="muted">After a {rentFee / 100}% fee on recovered rent and {swapFee / 100}% on swaps.</p>
               )}
@@ -237,12 +239,7 @@ export default function App() {
         </>
       )}
 
-      <footer>
-        <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
-          Market, security and liquidity data by CoinGecko
-        </a>
-        <span>Swaps by Jupiter</span>
-      </footer>
+      <Footer />
     </div>
   )
 }

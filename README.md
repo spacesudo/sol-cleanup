@@ -70,6 +70,20 @@ vercel env add COINGECKO_API_KEY production
 vercel deploy --prod
 ```
 
+## Wallet Autopsy
+
+`/w/{address}` explains where a wallet's money went. It uses Coingecko's wallet PnL for totals, then takes the worst `AUTOPSY_MAX_TOKENS` (default 20) losing tokens and tags each one using token info, top pools and daily OHLCV:
+
+| Cause | Rule |
+| --- | --- |
+| Sold at a loss | Nothing left to hold; sold below the average buy |
+| Rugged | No pools, or under `MIN_LIQUIDITY_USD` of liquidity |
+| Abandoned | Under `AUTOPSY_MIN_VOLUME_USD` ($100) of 24h volume |
+| Dumped | Price `AUTOPSY_DUMPED_PCT` (80%) or more below its peak |
+| Underwater | Still trading, below the average buy |
+
+Red flags (mint/freeze authority, honeypot, top-10 concentration, low GeckoTerminal score) are what Coingecko reports today, since the PnL endpoint has no buy dates. SOL and stablecoins are left out of the token list. `/api/og/{address}.png` renders the share card, and `/w/{address}` adds Open Graph tags so links unfurl on X.
+
 ## Fees
 
 Off by default. Set `FEE_WALLET` (a wallet that already holds SOL; transfers smaller than Solana's rent minimum to an unfunded address fail) to charge `RENT_FEE_BPS` (default 15%) of recovered rent, as a SOL transfer at the end of each close transaction, and `SWAP_FEE_BPS` (default 0.5%) on swaps via Jupiter's `platformFeeBps`. Swap fees are paid in USDC to the fee wallet's USDC token account; if that account doesn't exist yet, swaps run without a fee. The UI shows amounts after fees.
@@ -79,6 +93,8 @@ Off by default. Set `FEE_WALLET` (a wallet that already holds SOL; transfers sma
 | Endpoint | Description |
 |---|---|
 | `GET /api/wallet/{address}/report` | Classified list of every token account, with reasons and reclaimable rent |
+| `GET /api/wallet/{address}/autopsy` | PnL totals plus the worst losing tokens, each with a cause, verdict and red flags |
+| `GET /api/og/{address}.png` | 1200x630 share card for the autopsy |
 | `POST /api/cleanup/build` | Body `{"owner", "accounts": [token account pubkeys]}`. Returns unsigned base64 swap and close transactions, plus skipped accounts with reasons |
 
 The build endpoint re-scans the wallet server-side and only acts on accounts its own classification allows, so a client can't make it burn a kept token.

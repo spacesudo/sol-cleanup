@@ -1,18 +1,21 @@
 import json
 from contextlib import asynccontextmanager
+from html import escape
 from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from .cache import Cache
 from .coingecko import CoinGecko
 from .config import get_settings
 from .jupiter import Jupiter
-from .models import BuildRequest, BuildResponse, WalletReport
-from .service import CleanupService
+from .models import BuildRequest, BuildResponse, WalletAutopsy, WalletReport
+from .og import render_card
+from .service import CleanupService, validate_pubkey
 from .solana_rpc import SolanaRPC
 
 # Methods the browser needs to send and confirm signed transactions.
@@ -82,6 +85,51 @@ async def health() -> dict[str, str]:
 @app.get("/api/wallet/{owner}/report")
 async def wallet_report(owner: str) -> WalletReport:
     return await _run(_service().report(owner))
+
+
+@app.get("/api/wallet/{owner}/autopsy")
+async def wallet_autopsy(owner: str) -> WalletAutopsy:
+    return await _run(_service().autopsy(owner))
+
+
+@app.get("/api/og/{owner}.png")
+async def og_image(owner: str) -> Response:
+    autopsy = await _run(_service().autopsy(owner))
+    return Response(render_card(autopsy), media_type="image/png", headers={"cache-control": "public, max-age=600"})
+
+
+def _origin(request: Request) -> str:
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    proto = request.headers.get("x-forwarded-proto") or ("http" if host.startswith(("localhost", "127.")) else "https")
+    return f"{proto}://{host}"
+
+
+async def _index_html(origin: str) -> str:
+    local = FRONTEND_DIST / "index.html"
+    if local.is_file():
+        return local.read_text()
+    async with httpx.AsyncClient(timeout=10) as http:
+        return (await http.get(f"{origin}/index.html")).text
+
+
+@app.get("/w/{owner:path}", response_class=HTMLResponse)
+async def share_page(owner: str, request: Request) -> HTMLResponse:
+    """The SPA's index.html, plus Open Graph tags so shared autopsy links unfurl with the card."""
+    origin = _origin(request)
+    html = await _index_html(origin)
+    try:
+        validate_pubkey(owner)
+    except ValueError:
+        return HTMLResponse(html)
+    title = escape(f"Wallet autopsy: {owner[:4]}…{owner[-4:]}")
+    desc = "Where the money went: dead tokens, rugs and red flags. Data by CoinGecko."
+    image = escape(f"{origin}/api/og/{owner}.png")
+    meta = (
+        f'<meta property="og:title" content="{title}" /><meta property="og:description" content="{desc}" />'
+        f'<meta property="og:image" content="{image}" /><meta name="twitter:card" content="summary_large_image" />'
+        f'<meta name="twitter:image" content="{image}" />'
+    )
+    return HTMLResponse(html.replace("</head>", f"{meta}</head>", 1))
 
 
 @app.post("/api/cleanup/build")

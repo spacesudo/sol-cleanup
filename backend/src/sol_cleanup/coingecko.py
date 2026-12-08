@@ -100,6 +100,33 @@ class CoinGecko:
         stats = ((data or {}).get("data") or {}).get("attributes", {}).get("token_stats") or []
         return {s["address"]: s for s in stats}
 
+    async def wallet_pnl_pages(self, owner: str, max_pages: int = 3) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """Wallet PnL totals and every token's stats from /onchain/wallets/{address}/pnl."""
+        totals: dict[str, Any] = {}
+        stats: list[dict[str, Any]] = []
+        for page in range(1, max_pages + 1):
+            data = await self._get(
+                f"/onchain/wallets/{owner}/pnl", {"networks": NETWORK, "per_page": 300, "page": page}
+            )
+            attrs = ((data or {}).get("data") or {}).get("attributes") or {}
+            totals = totals or attrs
+            batch = attrs.get("token_stats") or []
+            stats.extend(batch)
+            if len(batch) < 300:
+                break
+        return totals, stats
+
+    async def peak_price(self, pool: str, mint: str) -> float | None:
+        """Highest daily price of `mint` in `pool`, from /onchain/networks/solana/pools/{pool}/ohlcv/day."""
+        data = await self._cached(
+            f"cg:peak:{pool}:{mint}",
+            f"/onchain/networks/{NETWORK}/pools/{pool}/ohlcv/day",
+            {"limit": 1000, "currency": "usd", "token": mint},
+        )
+        candles = ((data or {}).get("data") or {}).get("attributes", {}).get("ohlcv_list") or []
+        highs = [h for c in candles if len(c) > 2 and (h := _f(c[2])) is not None]
+        return max(highs) if highs else None
+
     async def token_info(self, mint: str) -> Security | None:
         data = await self._cached(f"cg:info:{mint}", f"/onchain/networks/{NETWORK}/tokens/{mint}/info")
         if not data:

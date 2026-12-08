@@ -6,9 +6,12 @@
   "outputDirectory": "frontend/dist",
   "functions": {
     "api/index.py": {
-      "includeFiles": "backend/src/**",
+      "includeFiles": "{backend/src/**,frontend/dist/index.html}",
       "maxDuration": 60
     }
   },
-  "rewrites": [{ "source": "/api/(.*)", "destination": "/api/index" }]
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index" },
+    { "source": "/w/(.*)", "destination": "/api/index" }
+  ]
 }

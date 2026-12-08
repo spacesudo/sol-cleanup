@@ -44,6 +44,39 @@ export interface BuildResponse {
   fee_lamports: number
 }
 
+export type Cause = 'rugged' | 'abandoned' | 'dumped' | 'sold_at_loss' | 'underwater' | 'win'
+
+export interface TokenAutopsy {
+  mint: string
+  name: string | null
+  symbol: string | null
+  spent_usd: number
+  returned_usd: number
+  pnl_usd: number
+  avg_buy_price_usd: number | null
+  price_usd: number | null
+  peak_price_usd: number | null
+  from_peak_pct: number | null
+  cause: Cause
+  verdict: string
+  red_flags: string[]
+}
+
+export interface WalletAutopsy {
+  owner: string
+  summary: {
+    realized_pnl_usd: number
+    unrealized_pnl_usd: number
+    tokens_traded: number
+    winners: number
+    losers: number
+    dead: number
+    lost_to_dead_usd: number
+  }
+  tokens: TokenAutopsy[]
+  attribution: string
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(path, init)
   const body = await resp.json()
@@ -52,6 +85,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const fetchReport = (owner: string) => request<WalletReport>(`/api/wallet/${owner}/report`)
+
+export const fetchAutopsy = (owner: string) => request<WalletAutopsy>(`/api/wallet/${owner}/autopsy`)
 
 export const buildCleanup = (owner: string, accounts: string[]) =>
   request<BuildResponse>('/api/cleanup/build', {

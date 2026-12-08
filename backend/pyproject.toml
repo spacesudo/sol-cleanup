@@ -10,6 +10,7 @@ requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.165.2",
     "httpx>=0.29.0",
+    "pillow>=12,<13",
     "pydantic-settings>=2.16.4",
     "redis>=8.2.0",
     "solders>=0.29.0",

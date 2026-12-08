@@ -3,22 +3,36 @@ import asyncio
 import httpx
 from solders.pubkey import Pubkey
 
-from .classify import classify, holding_value_usd, rent_lamports
+from .autopsy import DEAD_CAUSES, _f, diagnose
+from .classify import WSOL_MINT, classify, holding_value_usd, rent_lamports
 from .coingecko import CoinGecko
 from .config import Settings
-from .jupiter import USDC_DECIMALS, Jupiter, usdc_account
+from .jupiter import USDC_DECIMALS, USDC_MINT, Jupiter, usdc_account
 from .models import (
     Action,
+    AutopsySummary,
     BuildResponse,
     Category,
     MarketData,
     ReportSummary,
     SkippedAccount,
     TokenReport,
+    WalletAutopsy,
     WalletReport,
 )
 from .solana_rpc import SolanaRPC
 from .txbuilder import build_close_transactions, rent_fee
+
+# SOL and stablecoins aren't junk; their PnL stays in the wallet totals but not in the token list.
+AUTOPSY_SKIP_MINTS = {WSOL_MINT, USDC_MINT, "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"}
+
+
+def _pnl(stat: dict) -> float:
+    return (_f(stat.get("realized_pnl_usd")) or 0) + (_f(stat.get("unrealized_pnl_usd")) or 0)
+
+
+async def _none() -> None:
+    return None
 
 
 def validate_pubkey(value: str) -> str:
@@ -71,6 +85,47 @@ class CleanupService:
             swap_fee_bps=self.s.active_swap_fee_bps,
         )
         return WalletReport(owner=owner, tokens=tokens, summary=summary)
+
+    async def autopsy(self, owner: str) -> WalletAutopsy:
+        validate_pubkey(owner)
+        key = f"autopsy:{owner}"
+        if hit := await self.cg.cache.get(key):
+            return WalletAutopsy(**hit)
+        totals, stats = await self.cg.wallet_pnl_pages(owner)
+        stats = [x for x in stats if x.get("address") not in AUTOPSY_SKIP_MINTS]
+        worst = [x for x in sorted(stats, key=_pnl)[: self.s.autopsy_max_tokens] if _pnl(x) < 0]
+        mints = [x["address"] for x in worst]
+        prices, infos, pools = await asyncio.gather(
+            self.cg.token_prices(mints),
+            asyncio.gather(*(self.cg.token_info(m) for m in mints)),
+            asyncio.gather(*(self.cg.token_pools(m) for m in mints)),
+        )
+        peaks = await asyncio.gather(
+            *(
+                self.cg.peak_price(p.top_pool_address, m) if p.top_pool_address else _none()
+                for m, p in zip(mints, pools, strict=True)
+            )
+        )
+        tokens = [
+            diagnose(stat, info, liq, prices.get(stat["address"]), peak, self.s)
+            for stat, info, liq, peak in zip(worst, infos, pools, peaks, strict=True)
+        ]
+        dead = [t for t in tokens if t.cause in DEAD_CAUSES]
+        result = WalletAutopsy(
+            owner=owner,
+            summary=AutopsySummary(
+                realized_pnl_usd=_f(totals.get("total_realized_pnl_usd")) or 0,
+                unrealized_pnl_usd=_f(totals.get("total_unrealized_pnl_usd")) or 0,
+                tokens_traded=len(stats),
+                winners=sum(_pnl(x) > 0 for x in stats),
+                losers=sum(_pnl(x) < 0 for x in stats),
+                dead=len(dead),
+                lost_to_dead_usd=-sum(t.pnl_usd for t in dead),
+            ),
+            tokens=tokens,
+        )
+        await self.cg.cache.set(key, result.model_dump(mode="json"))
+        return result
 
     async def _swap_fee_account(self) -> str:
         """Fee wallet's USDC account, or "" (no swap fee) if fees are off or it doesn't exist yet."""

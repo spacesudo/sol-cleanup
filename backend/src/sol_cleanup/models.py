@@ -88,6 +88,48 @@ class WalletReport(BaseModel):
     attribution: str = "Market data by CoinGecko (https://www.coingecko.com/en/api)"
 
 
+class Cause(StrEnum):
+    RUGGED = "rugged"
+    ABANDONED = "abandoned"
+    DUMPED = "dumped"
+    SOLD_AT_LOSS = "sold_at_loss"
+    UNDERWATER = "underwater"
+    WIN = "win"
+
+
+class TokenAutopsy(BaseModel):
+    mint: str
+    name: str | None = None
+    symbol: str | None = None
+    spent_usd: float
+    returned_usd: float
+    pnl_usd: float
+    avg_buy_price_usd: float | None = None
+    price_usd: float | None = None
+    peak_price_usd: float | None = None
+    from_peak_pct: float | None = None
+    cause: Cause
+    verdict: str
+    red_flags: list[str]
+
+
+class AutopsySummary(BaseModel):
+    realized_pnl_usd: float
+    unrealized_pnl_usd: float
+    tokens_traded: int
+    winners: int
+    losers: int
+    dead: int
+    lost_to_dead_usd: float
+
+
+class WalletAutopsy(BaseModel):
+    owner: str
+    summary: AutopsySummary
+    tokens: list[TokenAutopsy]
+    attribution: str = "Market data by CoinGecko (https://www.coingecko.com/en/api)"
+
+
 class BuildRequest(BaseModel):
     owner: str
     accounts: list[str]
