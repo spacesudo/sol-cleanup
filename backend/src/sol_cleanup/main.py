@@ -27,6 +27,7 @@ RPC_PROXY_METHODS = {
     "sendTransaction",
     "simulateTransaction",
 }
+RPC_PROXY_MAX_BATCH = 20
 
 FRONTEND_DIST = Path(__file__).resolve().parents[3] / "frontend" / "dist"
 
@@ -94,7 +95,9 @@ async def rpc_proxy(request: Request) -> Response:
     except ValueError as exc:
         raise HTTPException(400, "Invalid JSON-RPC body") from exc
     calls = payload if isinstance(payload, list) else [payload]
-    if not calls or any(not isinstance(c, dict) or c.get("method") not in RPC_PROXY_METHODS for c in calls):
+    if not calls or len(calls) > RPC_PROXY_MAX_BATCH:
+        raise HTTPException(400, f"Send 1-{RPC_PROXY_MAX_BATCH} RPC calls per request")
+    if any(not isinstance(c, dict) or c.get("method") not in RPC_PROXY_METHODS for c in calls):
         raise HTTPException(403, "RPC method not allowed")
     resp = await _service().rpc.forward(payload)
     return Response(resp.content, status_code=resp.status_code, media_type="application/json")

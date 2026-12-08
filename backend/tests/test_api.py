@@ -149,3 +149,8 @@ def test_rpc_proxy_rejects_other_methods(client):
     body = {"jsonrpc": "2.0", "id": 1, "method": "getProgramAccounts", "params": []}
     assert client.post("/api/rpc", json=body).status_code == 403
     assert client.post("/api/rpc", json=[body]).status_code == 403
+
+
+def test_rpc_proxy_caps_batch_size(client):
+    body = {"jsonrpc": "2.0", "id": 1, "method": "getBalance", "params": []}
+    assert client.post("/api/rpc", json=[body] * 21).status_code == 400
