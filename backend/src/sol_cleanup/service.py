@@ -72,10 +72,17 @@ class CleanupService:
         )
         return WalletReport(owner=owner, tokens=tokens, summary=summary)
 
-    async def _swap(self, owner: str, t: TokenReport) -> tuple[str, float] | SkippedAccount:
+    async def _swap_fee_account(self) -> str:
+        """Fee wallet's USDC account, or "" (no swap fee) if fees are off or it doesn't exist yet."""
+        if not self.s.active_swap_fee_bps:
+            return ""
+        account = usdc_account(self.s.fee_wallet)
+        return account if await self.rpc.account_exists(account) else ""
+
+    async def _swap(self, owner: str, t: TokenReport, fee_account: str) -> tuple[str, float] | SkippedAccount:
         acct = t.account
         async with self._swap_sem:
-            fee_bps = self.s.active_swap_fee_bps
+            fee_bps = self.s.active_swap_fee_bps if fee_account else 0
             quote = await self.jup.quote(acct.mint, acct.amount_raw, self.s.swap_slippage_bps, fee_bps)
             if not quote:
                 return SkippedAccount(account=acct.pubkey, reason="No swap route to USDC on Jupiter.")
@@ -91,7 +98,6 @@ class CleanupService:
                     ),
                 )
             try:
-                fee_account = usdc_account(self.s.fee_wallet) if fee_bps else ""
                 tx = await self.jup.swap_transaction(owner, quote, fee_account)
             except httpx.HTTPError as exc:
                 return SkippedAccount(account=acct.pubkey, reason=f"Jupiter couldn't build the swap: {exc}")
@@ -114,7 +120,8 @@ class CleanupService:
             else:
                 skipped.append(SkippedAccount(account=pk, reason=f"{t.category.value}: {' '.join(t.reasons)}"))
 
-        swap_results = await asyncio.gather(*(self._swap(owner, t) for t in swaps))
+        fee_account = await self._swap_fee_account() if swaps else ""
+        swap_results = await asyncio.gather(*(self._swap(owner, t, fee_account) for t in swaps))
         swap_txs, swap_accounts, expected_usdc = [], [], 0.0
         for t, result in zip(swaps, swap_results, strict=True):
             if isinstance(result, SkippedAccount):
