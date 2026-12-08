@@ -51,6 +51,12 @@ export const peekReport = (owner: string) => peek<WalletReport>(`report:${owner}
 export const peekAutopsy = (owner: string) => peek<WalletAutopsy>(`autopsy:${owner}`)
 export const getReport = (owner: string) => cached(`report:${owner}`, () => fetchReport(owner))
 export const getAutopsy = (owner: string) => cached(`autopsy:${owner}`, () => fetchAutopsy(owner))
-export const forgetReport = (owner: string) => sessionStorage.removeItem(`report:${owner}`)
+export const forgetReport = (owner: string) => {
+  try {
+    sessionStorage.removeItem(`report:${owner}`)
+  } catch {
+    // storage disabled: nothing cached to forget
+  }
+}
 /** Warm the cache in the background so the next page opens instantly. */
 export const prefetch = (p: Promise<unknown>) => void p.catch(() => {})
