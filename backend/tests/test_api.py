@@ -134,3 +134,23 @@ def test_build_skips_swap_when_quote_is_far_below_coingecko(client, respx_mock):
 
 def test_invalid_address(client):
     assert client.get("/api/wallet/not-an-address/report").status_code == 400
+
+
+@respx.mock(assert_all_mocked=True)
+def test_rpc_proxy_forwards_allowed_methods(client, respx_mock):
+    respx_mock.post(RPC).respond(json={"jsonrpc": "2.0", "id": 1, "result": "sig"})
+    body = {"jsonrpc": "2.0", "id": 1, "method": "sendTransaction", "params": ["AQ=="]}
+    resp = client.post("/api/rpc", json=body)
+    assert resp.status_code == 200
+    assert resp.json()["result"] == "sig"
+
+
+def test_rpc_proxy_rejects_other_methods(client):
+    body = {"jsonrpc": "2.0", "id": 1, "method": "getProgramAccounts", "params": []}
+    assert client.post("/api/rpc", json=body).status_code == 403
+    assert client.post("/api/rpc", json=[body]).status_code == 403
+
+
+def test_rpc_proxy_caps_batch_size(client):
+    body = {"jsonrpc": "2.0", "id": 1, "method": "getBalance", "params": []}
+    assert client.post("/api/rpc", json=[body] * 21).status_code == 400

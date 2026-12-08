@@ -14,6 +14,9 @@ class SolanaRPC:
         self.http = http
         self.url = url
 
+    async def forward(self, payload: Any) -> httpx.Response:
+        return await self.http.post(self.url, json=payload)
+
     async def _call(self, method: str, params: list[Any]) -> Any:
         payload = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
         for delay in (1, 2, 4, None):

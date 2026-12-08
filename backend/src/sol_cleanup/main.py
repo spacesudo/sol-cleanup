@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -13,6 +13,21 @@ from .jupiter import Jupiter
 from .models import BuildRequest, BuildResponse, WalletReport
 from .service import CleanupService
 from .solana_rpc import SolanaRPC
+
+# Methods the browser needs to send and confirm signed transactions.
+RPC_PROXY_METHODS = {
+    "getAccountInfo",
+    "getBalance",
+    "getBlockHeight",
+    "getFeeForMessage",
+    "getLatestBlockhash",
+    "getMinimumBalanceForRentExemption",
+    "getSignatureStatuses",
+    "isBlockhashValid",
+    "sendTransaction",
+    "simulateTransaction",
+}
+RPC_PROXY_MAX_BATCH = 20
 
 FRONTEND_DIST = Path(__file__).resolve().parents[3] / "frontend" / "dist"
 
@@ -71,6 +86,21 @@ async def wallet_report(owner: str) -> WalletReport:
 @app.post("/api/cleanup/build")
 async def build_cleanup(req: BuildRequest) -> BuildResponse:
     return await _run(_service().build(req.owner, req.accounts))
+
+
+@app.post("/api/rpc")
+async def rpc_proxy(request: Request) -> Response:
+    try:
+        payload = await request.json()
+    except ValueError as exc:
+        raise HTTPException(400, "Invalid JSON-RPC body") from exc
+    calls = payload if isinstance(payload, list) else [payload]
+    if not calls or len(calls) > RPC_PROXY_MAX_BATCH:
+        raise HTTPException(400, f"Send 1-{RPC_PROXY_MAX_BATCH} RPC calls per request")
+    if any(not isinstance(c, dict) or c.get("method") not in RPC_PROXY_METHODS for c in calls):
+        raise HTTPException(403, "RPC method not allowed")
+    resp = await _service().rpc.forward(payload)
+    return Response(resp.content, status_code=resp.status_code, media_type="application/json")
 
 
 if FRONTEND_DIST.is_dir():
