@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useWallet } from '@solana/wallet-adapter-react'
-import { fetchAutopsy, type Cause, type TokenAutopsy, type WalletAutopsy } from './api'
+import { type Cause, type TokenAutopsy, type WalletAutopsy } from './api'
+import { getAutopsy, getReport, peekAutopsy, prefetch } from './cache'
 import Footer from './Footer'
 import Nav from './Nav'
 import { short, signedUsd, usd } from './format'
@@ -20,7 +21,7 @@ export default function Autopsy() {
   const { publicKey } = useWallet()
   const [owner, setOwner] = useState(ownerFromPath)
   const [address, setAddress] = useState(owner)
-  const [autopsy, setAutopsy] = useState<WalletAutopsy | null>(null)
+  const [autopsy, setAutopsy] = useState<WalletAutopsy | null>(() => owner ? peekAutopsy(owner) : null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -46,13 +47,24 @@ export default function Autopsy() {
 
   useEffect(() => {
     setError(null)
+    setBusy(false)
+    if (!owner) return setAutopsy(null)
+    const show = (a: WalletAutopsy) => {
+      setAutopsy(a)
+      prefetch(getReport(owner))
+    }
+    const hit = peekAutopsy(owner)
+    if (hit) return show(hit)
+    let live = true
     setAutopsy(null)
-    if (!owner) return
     setBusy(true)
-    fetchAutopsy(owner)
-      .then(setAutopsy)
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setBusy(false))
+    getAutopsy(owner)
+      .then((a) => live && show(a))
+      .catch((e: Error) => live && setError(e.message))
+      .finally(() => live && setBusy(false))
+    return () => {
+      live = false
+    }
   }, [owner])
 
   const s = autopsy?.summary
