@@ -104,19 +104,19 @@ def _origin(request: Request) -> str:
     return f"{proto}://{host}"
 
 
-async def _index_html(origin: str) -> str:
+async def _index_html() -> str:
     local = FRONTEND_DIST / "index.html"
     if local.is_file():
         return local.read_text()
     async with httpx.AsyncClient(timeout=10) as http:
-        return (await http.get(f"{origin}/index.html")).text
+        return (await http.get(f"{get_settings().public_url}/index.html")).text
 
 
 @app.get("/w/{owner:path}", response_class=HTMLResponse)
 async def share_page(owner: str, request: Request) -> HTMLResponse:
     """The SPA's index.html, plus Open Graph tags so shared autopsy links unfurl with the card."""
     origin = _origin(request)
-    html = await _index_html(origin)
+    html = await _index_html()
     try:
         validate_pubkey(owner)
     except ValueError:
