@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 import respx
@@ -5,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from sol_cleanup import main
 from sol_cleanup.config import Settings
+from sol_cleanup.jupiter import usdc_account
 from sol_cleanup.solana_rpc import TOKEN_2022_PROGRAM, TOKEN_PROGRAM
 
 from .conftest import MINT, OWNER
@@ -164,3 +167,21 @@ def test_rpc_proxy_surfaces_error_reason(client, respx_mock):
     body = {"jsonrpc": "2.0", "id": 1, "method": "sendTransaction", "params": ["AQ=="]}
     resp = client.post("/api/rpc", json=body)
     assert resp.json()["error"]["message"] == "Transaction simulation failed: BlockhashNotFound"
+
+
+@respx.mock(assert_all_mocked=True, assert_all_called=False)
+def test_build_charges_fees_when_fee_wallet_set(client, respx_mock, monkeypatch):
+    fee_wallet = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"
+    monkeypatch.setattr(main.get_settings(), "fee_wallet", fee_wallet)
+    mock_upstreams(respx_mock)
+    body = client.post(
+        "/api/cleanup/build", json={"owner": OWNER, "accounts": [a["pubkey"] for a in ACCOUNTS]}
+    ).json()
+    assert body["fee_lamports"] == 2_039_280 * 1500 // 10_000
+    assert body["rent_lamports"] == 2_039_280 - body["fee_lamports"]
+    quote_req = next(c.request for c in respx_mock.calls if c.request.url.path.endswith("/quote"))
+    assert quote_req.url.params["platformFeeBps"] == "50"
+    swap_req = next(c.request for c in respx_mock.calls if c.request.url.path.endswith("/swap"))
+    assert json.loads(swap_req.content)["feeAccount"] == usdc_account(fee_wallet)
+    report = client.get(f"/api/wallet/{OWNER}/report").json()
+    assert (report["summary"]["rent_fee_bps"], report["summary"]["swap_fee_bps"]) == (1500, 50)

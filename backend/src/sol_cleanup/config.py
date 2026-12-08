@@ -23,6 +23,19 @@ class Settings(BaseSettings):
     max_quote_gap_pct: float = 5
     swap_slippage_bps: int = 100
 
+    # Fees go to FEE_WALLET; disabled when it's empty.
+    fee_wallet: str = ""
+    rent_fee_bps: int = 1500
+    swap_fee_bps: int = 50
+
+    @property
+    def active_rent_fee_bps(self) -> int:
+        return self.rent_fee_bps if self.fee_wallet else 0
+
+    @property
+    def active_swap_fee_bps(self) -> int:
+        return self.swap_fee_bps if self.fee_wallet else 0
+
 
 @lru_cache
 def get_settings() -> Settings:

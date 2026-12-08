@@ -60,8 +60,11 @@ export default function App() {
   }, [publicKey, scan])
 
   const chosen = useMemo(() => report?.tokens.filter((t) => selected.has(t.account.pubkey)) ?? [], [report, selected])
-  const plannedRent = chosen.reduce((n, t) => n + (t.action === 'swap' ? t.account.lamports : t.rent_lamports), 0)
-  const plannedUsd = chosen.filter((t) => t.action === 'swap').reduce((n, t) => n + (t.market.value_usd ?? 0), 0)
+  const rentFee = report?.summary.rent_fee_bps ?? 0
+  const swapFee = report?.summary.swap_fee_bps ?? 0
+  const afterFee = (v: number, bps: number) => v * (1 - bps / 10_000)
+  const plannedRent = afterFee(chosen.reduce((n, t) => n + (t.action === 'swap' ? t.account.lamports : t.rent_lamports), 0), rentFee)
+  const plannedUsd = afterFee(chosen.filter((t) => t.action === 'swap').reduce((n, t) => n + (t.market.value_usd ?? 0), 0), swapFee)
   const isOwner = !!publicKey && report?.owner === publicKey.toBase58()
 
   const toggle = (pk: string) =>
@@ -179,13 +182,16 @@ export default function App() {
             <div>
               <span className="label">Recoverable</span>
               <p className="total">
-                {sol(report.summary.reclaimable_rent_lamports)}
-                <span> + {usd(report.summary.sellable_value_usd)} in dust</span>
+                {sol(afterFee(report.summary.reclaimable_rent_lamports, rentFee))}
+                <span> + {usd(afterFee(report.summary.sellable_value_usd, swapFee))} in dust</span>
               </p>
               <p className="muted">
                 {report.summary.token_accounts} token accounts in {short(report.owner)}
                 {report.summary.spent_on_dead_usd > 0 && ` · you paid ${usd(report.summary.spent_on_dead_usd)} for the dead ones`}
               </p>
+              {(rentFee > 0 || swapFee > 0) && (
+                <p className="muted">After a {rentFee / 100}% fee on recovered rent and {swapFee / 100}% on swaps.</p>
+              )}
             </div>
             <div className="stats">
               {SECTIONS.map(({ category, title }) => (

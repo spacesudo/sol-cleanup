@@ -6,7 +6,7 @@ from solders.pubkey import Pubkey
 from .classify import classify, holding_value_usd, rent_lamports
 from .coingecko import CoinGecko
 from .config import Settings
-from .jupiter import USDC_DECIMALS, Jupiter
+from .jupiter import USDC_DECIMALS, Jupiter, usdc_account
 from .models import (
     Action,
     BuildResponse,
@@ -18,7 +18,7 @@ from .models import (
     WalletReport,
 )
 from .solana_rpc import SolanaRPC
-from .txbuilder import build_close_transactions
+from .txbuilder import build_close_transactions, rent_fee
 
 
 def validate_pubkey(value: str) -> str:
@@ -67,13 +67,16 @@ class CleanupService:
             + sum(rent_lamports(t.account) for t in tokens if t.action == Action.SWAP),
             sellable_value_usd=sum(t.market.value_usd or 0 for t in tokens if t.action == Action.SWAP),
             spent_on_dead_usd=sum(t.market.total_buy_usd or 0 for t in tokens if t.category == Category.DEAD),
+            rent_fee_bps=self.s.active_rent_fee_bps,
+            swap_fee_bps=self.s.active_swap_fee_bps,
         )
         return WalletReport(owner=owner, tokens=tokens, summary=summary)
 
     async def _swap(self, owner: str, t: TokenReport) -> tuple[str, float] | SkippedAccount:
         acct = t.account
         async with self._swap_sem:
-            quote = await self.jup.quote(acct.mint, acct.amount_raw, self.s.swap_slippage_bps)
+            fee_bps = self.s.active_swap_fee_bps
+            quote = await self.jup.quote(acct.mint, acct.amount_raw, self.s.swap_slippage_bps, fee_bps)
             if not quote:
                 return SkippedAccount(account=acct.pubkey, reason="No swap route to USDC on Jupiter.")
             quoted_usd = int(quote["outAmount"]) / 10**USDC_DECIMALS
@@ -88,7 +91,8 @@ class CleanupService:
                     ),
                 )
             try:
-                tx = await self.jup.swap_transaction(owner, quote)
+                fee_account = usdc_account(self.s.fee_wallet) if fee_bps else ""
+                tx = await self.jup.swap_transaction(owner, quote, fee_account)
             except httpx.HTTPError as exc:
                 return SkippedAccount(account=acct.pubkey, reason=f"Jupiter couldn't build the swap: {exc}")
         return tx, quoted_usd
@@ -121,10 +125,20 @@ class CleanupService:
                 expected_usdc += result[1]
 
         close_txs: list[str] = []
+        fee_lamports = 0
         if closes:
             blockhash = await self.rpc.latest_blockhash()
-            packed = build_close_transactions(owner, [(t.account, t.action) for t in closes], blockhash)
+            packed = build_close_transactions(
+                owner,
+                [(t.account, t.action) for t in closes],
+                blockhash,
+                self.s.fee_wallet,
+                self.s.active_rent_fee_bps,
+            )
             close_txs = [tx for tx, _ in packed]
+            accounts = {t.account.pubkey: t.account for t in closes}
+            fee_bps = self.s.active_rent_fee_bps
+            fee_lamports = sum(rent_fee([accounts[pk] for pk in members], fee_bps) for _, members in packed)
 
         return BuildResponse(
             swap_transactions=swap_txs,
@@ -133,5 +147,6 @@ class CleanupService:
             close_accounts=[t.account.pubkey for t in closes],
             skipped=skipped,
             expected_usdc=round(expected_usdc, 6),
-            rent_lamports=sum(t.rent_lamports for t in closes),
+            rent_lamports=sum(t.rent_lamports for t in closes) - fee_lamports,
+            fee_lamports=fee_lamports,
         )
