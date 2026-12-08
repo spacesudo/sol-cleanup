@@ -48,8 +48,6 @@ def rpc_handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"result": {"value": {"lamports": 2_039_280, "owner": TOKEN_PROGRAM}}})
     if "getBalance" in body:
         return httpx.Response(200, json={"result": {"value": 2_500_000_000}})
-    if "getSignaturesForAddress" in body:
-        return httpx.Response(200, json={"result": [{"signature": "sig1", "blockTime": 1796700000, "err": None}]})
     if "getLatestBlockhash" in body:
         return httpx.Response(
             200, json={"result": {"value": {"blockhash": "EkSnNWid2cvwEVnVx9aBqawnmiCNiDgp3gUdkDPTKN1N"}}}
@@ -216,7 +214,6 @@ def test_autopsy(client, respx_mock):
     body = client.get(f"/api/wallet/{OWNER}/autopsy").json()
     assert [(t["symbol"], t["cause"]) for t in body["tokens"]] == [("DEAD", "rugged"), ("LIVE", "sold_at_loss")]
     assert body["balance"] == {"sol": 2.5, "sol_usd": None, "tokens_usd": 2.0, "token_count": 2, "total_usd": 2.0}
-    assert body["transactions"] == [{"signature": "sig1", "block_time": 1796700000, "ok": True}]
     assert body["wins"] == []
     assert body["summary"] == {
         "realized_pnl_usd": -30,

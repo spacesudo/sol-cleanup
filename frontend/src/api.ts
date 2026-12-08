@@ -76,7 +76,6 @@ export interface WalletAutopsy {
   tokens: TokenAutopsy[]
   wins: TokenAutopsy[]
   balance: { sol: number; sol_usd: number | null; tokens_usd: number; token_count: number; total_usd: number } | null
-  transactions: { signature: string; block_time: number | null; ok: boolean }[]
   attribution: string
 }
 

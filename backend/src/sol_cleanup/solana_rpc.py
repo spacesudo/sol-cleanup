@@ -62,10 +62,6 @@ class SolanaRPC:
     async def sol_balance(self, owner: str) -> float:
         return (await self._call("getBalance", [owner]))["value"] / 1e9
 
-    async def signatures(self, owner: str, limit: int = 15) -> list[dict[str, Any]]:
-        """Most recent transaction signatures that touch the address, newest first."""
-        return await self._call("getSignaturesForAddress", [owner, {"limit": limit}])
-
     async def latest_blockhash(self) -> str:
         result = await self._call("getLatestBlockhash", [{"commitment": "confirmed"}])
         return result["value"]["blockhash"]

@@ -131,19 +131,12 @@ class WalletBalance(BaseModel):
     total_usd: float
 
 
-class WalletTx(BaseModel):
-    signature: str
-    block_time: int | None = None
-    ok: bool
-
-
 class WalletAutopsy(BaseModel):
     owner: str
     summary: AutopsySummary
     tokens: list[TokenAutopsy]
     wins: list[TokenAutopsy] = []
     balance: WalletBalance | None = None
-    transactions: list[WalletTx] = []
     attribution: str = "Market data by CoinGecko (https://www.coingecko.com/en/api)"
 
 
