@@ -7,12 +7,14 @@ from solders.pubkey import Pubkey
 from solders.system_program import TransferParams, transfer
 from solders.transaction import Transaction
 
-from .classify import rent_lamports
+from .classify import WSOL_MINT, rent_lamports
 from .models import Action, TokenAccount
 
 MAX_TX_BYTES = 1232
 BURN_CHECKED = 15
 CLOSE_ACCOUNT = 9
+
+TOKEN_ACCOUNT_RENT = 2_039_280
 
 
 def burn_checked_ix(account: TokenAccount, owner: Pubkey) -> Instruction:
@@ -49,7 +51,9 @@ def instructions_for(account: TokenAccount, action: Action, owner: Pubkey) -> li
 
 
 def rent_fee(accounts: list[TokenAccount], fee_bps: int) -> int:
-    return sum(rent_lamports(a) for a in accounts) * fee_bps // 10_000
+    # Cap wrapped SOL at the rent deposit so unsynced SOL in the account isn't charged as rent.
+    rent = sum(min(rent_lamports(a), TOKEN_ACCOUNT_RENT) if a.mint == WSOL_MINT else rent_lamports(a) for a in accounts)
+    return rent * fee_bps // 10_000
 
 
 def _tx(ixs: list[Instruction], owner: Pubkey, blockhash: Hash) -> Transaction:
