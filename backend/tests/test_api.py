@@ -154,3 +154,13 @@ def test_rpc_proxy_rejects_other_methods(client):
 def test_rpc_proxy_caps_batch_size(client):
     body = {"jsonrpc": "2.0", "id": 1, "method": "getBalance", "params": []}
     assert client.post("/api/rpc", json=[body] * 21).status_code == 400
+
+
+@respx.mock(assert_all_mocked=True)
+def test_rpc_proxy_surfaces_error_reason(client, respx_mock):
+    data = {"err": "BlockhashNotFound", "logs": []}
+    error = {"code": -32002, "message": "Transaction simulation failed", "data": data}
+    respx_mock.post(RPC).respond(json={"jsonrpc": "2.0", "id": 1, "error": error})
+    body = {"jsonrpc": "2.0", "id": 1, "method": "sendTransaction", "params": ["AQ=="]}
+    resp = client.post("/api/rpc", json=body)
+    assert resp.json()["error"]["message"] == "Transaction simulation failed: BlockhashNotFound"

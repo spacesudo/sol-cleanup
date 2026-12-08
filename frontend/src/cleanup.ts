@@ -25,10 +25,14 @@ export async function signAndSend(
   encoded: string[],
 ): Promise<{ signature: string; ok: boolean }[]> {
   if (!encoded.length) return []
-  const signed = await signAll(encoded.map(fromBase64))
+  const txs = encoded.map(fromBase64)
+  // Building swaps can take a while; use a fresh blockhash so transactions don't expire before sending.
+  const { blockhash } = await connection.getLatestBlockhash('confirmed')
+  txs.forEach((tx) => (tx.message.recentBlockhash = blockhash))
+  const signed = await signAll(txs)
   const signatures: string[] = []
   for (const tx of signed) {
-    signatures.push(await connection.sendRawTransaction(tx.serialize(), { maxRetries: 3 }))
+    signatures.push(await connection.sendRawTransaction(tx.serialize(), { maxRetries: 3, preflightCommitment: 'confirmed' }))
   }
   const oks = await waitForConfirmations(connection, signatures)
   return signatures.map((signature, i) => ({ signature, ok: oks[i] }))
