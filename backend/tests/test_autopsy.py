@@ -1,4 +1,9 @@
+import httpx
+import respx
+
 from sol_cleanup.autopsy import diagnose, red_flags
+from sol_cleanup.cache import Cache
+from sol_cleanup.coingecko import CoinGecko
 from sol_cleanup.models import Cause, Liquidity, Security
 
 from .conftest import MINT
@@ -46,6 +51,12 @@ def test_underwater_when_still_trading(settings):
     assert diagnose(stat(), Security(), LIVE, 0.008, 0.012, settings).cause == Cause.UNDERWATER
 
 
+def test_realized_loss_with_holding_in_profit(settings):
+    t = diagnose(stat(realized="-60", unrealized="10"), Security(), LIVE, 0.02, 0.025, settings)
+    assert t.cause == Cause.SOLD_AT_LOSS
+    assert "$60.00" in t.verdict
+
+
 def test_sold_at_loss_when_nothing_held(settings):
     t = diagnose(stat(unrealized=None), Security(), Liquidity(), None, None, settings)
     assert t.cause == Cause.SOLD_AT_LOSS
@@ -68,3 +79,21 @@ def test_red_flags(settings):
         "GeckoTerminal trust score 10/100.",
     ]
     assert red_flags(None, settings) == ["Coingecko has no security info for this token."]
+
+
+@respx.mock
+async def test_peak_price_pages_past_six_months():
+    url = "https://cg.test/onchain/networks/solana/pools/POOL/ohlcv/day"
+    recent = [[2_000_000 - i * 86_400, 1, 2, 1, 1, 1] for i in range(183)]
+    older = [[1_000_000 - i * 86_400, 1, 9, 1, 1, 1] for i in range(10)]
+    route = respx.get(url).mock(
+        side_effect=lambda req: httpx.Response(
+            200,
+            json={"data": {"attributes": {"ohlcv_list": older if "before_timestamp" in req.url.params else recent}}},
+        )
+    )
+    async with httpx.AsyncClient() as http:
+        cg = CoinGecko(http, Cache("", 60), "https://cg.test", "k")
+        assert await cg.peak_price("POOL", MINT) == 9
+    assert route.call_count == 2
+    assert route.calls[1].request.url.params["before_timestamp"] == str(recent[-1][0])

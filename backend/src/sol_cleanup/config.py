@@ -26,6 +26,8 @@ class Settings(BaseSettings):
 
     # Wallet autopsy: tokens analysed in depth (worst losses first) and thresholds
     autopsy_max_tokens: int = 20
+    # Where /w/{address} fetches index.html from when the built frontend isn't bundled with the API
+    public_url: str = "https://sol-cleanup.vercel.app"
     autopsy_min_volume_usd: float = 100
     autopsy_dumped_pct: float = 80
     autopsy_min_gt_score: float = 30

@@ -67,6 +67,8 @@ def diagnose(
         cause, verdict = Cause.ABANDONED, f"Nobody trades it: {_usd(liq.volume_h24_usd)} of volume in 24h."
     elif from_peak is not None and -from_peak >= s.autopsy_dumped_pct:
         cause, verdict = Cause.DUMPED, f"Down {-from_peak:.0f}% from its peak."
+    elif price is not None and avg_buy and price >= avg_buy:
+        cause, verdict = Cause.SOLD_AT_LOSS, f"Lost {_usd(-realized)} on sells; what you still hold is up."
     else:
         cause, verdict = Cause.UNDERWATER, "Still trading, below your average buy."
 

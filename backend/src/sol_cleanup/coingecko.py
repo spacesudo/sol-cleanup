@@ -7,6 +7,7 @@ from .cache import Cache
 from .models import Liquidity, MarketData, Security
 
 NETWORK = "solana"
+OHLCV_PAGE_DAYS = 180
 PRICE_BATCH = 100
 
 
@@ -116,15 +117,24 @@ class CoinGecko:
                 break
         return totals, stats
 
-    async def peak_price(self, pool: str, mint: str) -> float | None:
-        """Highest daily price of `mint` in `pool`, from /onchain/networks/solana/pools/{pool}/ohlcv/day."""
-        data = await self._cached(
-            f"cg:peak:{pool}:{mint}",
-            f"/onchain/networks/{NETWORK}/pools/{pool}/ohlcv/day",
-            {"limit": 1000, "currency": "usd", "token": mint},
-        )
-        candles = ((data or {}).get("data") or {}).get("attributes", {}).get("ohlcv_list") or []
-        highs = [h for c in candles if len(c) > 2 and (h := _f(c[2])) is not None]
+    async def peak_price(self, pool: str, mint: str, max_pages: int = 4) -> float | None:
+        """Highest daily price of `mint` in `pool`, from /onchain/networks/solana/pools/{pool}/ohlcv/day.
+
+        Each request covers at most ~6 months, so older candles are paged in with `before_timestamp`."""
+        highs: list[float] = []
+        before: int | None = None
+        for _ in range(max_pages):
+            params: dict[str, Any] = {"limit": 1000, "currency": "usd", "token": mint}
+            if before:
+                params["before_timestamp"] = before
+            data = await self._cached(
+                f"cg:peak:{pool}:{mint}:{before or 0}", f"/onchain/networks/{NETWORK}/pools/{pool}/ohlcv/day", params
+            )
+            candles = ((data or {}).get("data") or {}).get("attributes", {}).get("ohlcv_list") or []
+            highs += [h for c in candles if len(c) > 2 and (h := _f(c[2])) is not None]
+            if len(candles) < OHLCV_PAGE_DAYS:
+                break
+            before = int(min(c[0] for c in candles))
         return max(highs) if highs else None
 
     async def token_info(self, mint: str) -> Security | None:

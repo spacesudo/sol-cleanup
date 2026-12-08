@@ -32,7 +32,10 @@ export default function Autopsy() {
   }, [])
 
   useEffect(() => {
-    const onPop = () => setOwner(ownerFromPath())
+    const onPop = () => {
+      setOwner(ownerFromPath())
+      setAddress(ownerFromPath())
+    }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
@@ -42,10 +45,10 @@ export default function Autopsy() {
   }, [owner, publicKey, open])
 
   useEffect(() => {
-    if (!owner) return
-    setBusy(true)
     setError(null)
     setAutopsy(null)
+    if (!owner) return
+    setBusy(true)
     fetchAutopsy(owner)
       .then(setAutopsy)
       .catch((e: Error) => setError(e.message))
