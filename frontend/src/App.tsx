@@ -15,7 +15,7 @@ const SECTIONS: { category: Category; title: string; blurb: string; defaultOn: b
 ]
 
 const usd = (v: number | null | undefined) =>
-  v == null ? '—' : v >= 1 ? `$${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : `$${v.toPrecision(2)}`
+  v == null ? '—' : v >= 1 ? `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : `$${v.toPrecision(2)}`
 const sol = (lamports: number) => `${(lamports / LAMPORTS_PER_SOL).toFixed(4)} SOL`
 const short = (s: string) => `${s.slice(0, 4)}…${s.slice(-4)}`
 
@@ -112,33 +112,51 @@ export default function App() {
     ? `I just cleaned up my Solana wallet: recovered ${(result.rent / LAMPORTS_PER_SOL).toFixed(4)} SOL in rent and ~$${result.usdc.toFixed(2)} USDC from dust. Data by @coingecko_api`
     : ''
 
+  const counts = report?.summary.counts
   return (
     <div className="page">
-      <header>
-        <div>
-          <h1>Sol Cleanup</h1>
-          <p className="tagline">Find the dead tokens in your Solana wallet, sell the dust, and get your rent back.</p>
+      <header className="nav">
+        <div className="brand">
+          <span className="logo" />
+          Sol Cleanup
         </div>
         <WalletMultiButton />
       </header>
 
-      <form
-        className="scan"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (address.trim()) scan(address)
-        }}
-      >
-        <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Connect a wallet or paste any Solana address" />
-        <button disabled={busy || !address.trim()}>Scan</button>
-      </form>
-
-      {status && <p className="status">{status}</p>}
-      {error && <p className="error">{error}</p>}
+      <section className={report ? 'hero compact' : 'hero'}>
+        {!report && (
+          <>
+            <h1>Clean up your Solana wallet.</h1>
+            <p className="tagline">Find dead tokens, sell the dust, and get your rent back.</p>
+          </>
+        )}
+        <form
+          className="scan"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (address.trim()) scan(address)
+          }}
+        >
+          <input
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            placeholder="Paste a Solana address or connect a wallet"
+            spellCheck={false}
+          />
+          <button disabled={busy || !address.trim()}>Scan</button>
+        </form>
+        {status && (
+          <p className="status">
+            <span className="spinner" />
+            {status}
+          </p>
+        )}
+        {error && <p className="error">{error}</p>}
+      </section>
 
       {result && (
         <section className="result">
-          <h2>Cleanup done</h2>
+          <span className="label">Cleanup done</span>
           <p className="big">
             +{sol(result.rent)} <span>and ~${result.usdc.toFixed(2)} USDC</span>
           </p>
@@ -155,58 +173,61 @@ export default function App() {
         </section>
       )}
 
-      {report && (
+      {report && counts && (
         <>
-          <section className="cards">
-            <div className="card">
-              <span>Rent you can reclaim</span>
-              <strong>{sol(report.summary.reclaimable_rent_lamports)}</strong>
+          <section className="overview">
+            <div>
+              <span className="label">Recoverable</span>
+              <p className="total">
+                {sol(report.summary.reclaimable_rent_lamports)}
+                <span> + {usd(report.summary.sellable_value_usd)} in dust</span>
+              </p>
+              <p className="muted">
+                {report.summary.token_accounts} token accounts in {short(report.owner)}
+                {report.summary.spent_on_dead_usd > 0 && ` · you paid ${usd(report.summary.spent_on_dead_usd)} for the dead ones`}
+              </p>
             </div>
-            <div className="card">
-              <span>Dust you can sell</span>
-              <strong>{usd(report.summary.sellable_value_usd)}</strong>
-            </div>
-            <div className="card">
-              <span>Dead tokens</span>
-              <strong>{report.summary.counts.dead}</strong>
-              {report.summary.spent_on_dead_usd > 0 && <em>you paid {usd(report.summary.spent_on_dead_usd)} for them</em>}
-            </div>
-            <div className="card">
-              <span>Token accounts</span>
-              <strong>{report.summary.token_accounts}</strong>
+            <div className="stats">
+              {SECTIONS.map(({ category, title }) => (
+                <div key={category} className={counts[category] ? 'stat' : 'stat zero'}>
+                  <span className={`dot ${category}`} />
+                  {title}
+                  <b>{counts[category]}</b>
+                </div>
+              ))}
             </div>
           </section>
 
+          {SECTIONS.map(({ category, title, blurb, defaultOn }) => {
+            const rows = report.tokens.filter((t) => t.category === category)
+            if (!rows.length) return null
+            return (
+              <details key={category} className="group" open={defaultOn}>
+                <summary>
+                  <span className={`dot ${category}`} />
+                  <span className="title">{title}</span>
+                  <span className="count">{rows.length}</span>
+                  <span className="blurb">{blurb}</span>
+                </summary>
+                <div className="rows">
+                  {rows.map((t) => (
+                    <Row key={t.account.pubkey} t={t} checked={selected.has(t.account.pubkey)} onToggle={toggle} />
+                  ))}
+                </div>
+              </details>
+            )
+          })}
+
           <div className="actionbar">
             <span>
-              Selected {chosen.length}: about <b>{sol(plannedRent)}</b> + <b>{usd(plannedUsd)}</b>
+              <b>{chosen.length}</b> selected <span className="muted">·</span> ≈ <b>{sol(plannedRent)}</b> + <b>{usd(plannedUsd)}</b>
             </span>
             {isOwner ? (
               <button disabled={busy || !chosen.length} onClick={runCleanup}>Clean up selected</button>
             ) : (
-              <span className="muted">Connect this wallet to clean it up.</span>
+              <span className="muted">Connect this wallet to clean it up</span>
             )}
           </div>
-
-          {SECTIONS.map(({ category, title, blurb }) => {
-            const rows = report.tokens.filter((t) => t.category === category)
-            if (!rows.length) return null
-            return (
-              <section key={category} className={`group ${category}`}>
-                <h2>
-                  {title} <span className="count">{rows.length}</span>
-                </h2>
-                <p className="muted">{blurb}</p>
-                <table>
-                  <tbody>
-                    {rows.map((t) => (
-                      <Row key={t.account.pubkey} t={t} checked={selected.has(t.account.pubkey)} onToggle={toggle} />
-                    ))}
-                  </tbody>
-                </table>
-              </section>
-            )
-          })}
         </>
       )}
 
@@ -214,7 +235,7 @@ export default function App() {
         <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
           Market, security and liquidity data by CoinGecko
         </a>
-        <span> · Swaps by Jupiter</span>
+        <span>Swaps by Jupiter</span>
       </footer>
     </div>
   )
@@ -223,19 +244,25 @@ export default function App() {
 function Row({ t, checked, onToggle }: { t: TokenReport; checked: boolean; onToggle: (pk: string) => void }) {
   const disabled = t.action === 'none'
   const label = t.market.symbol || t.market.name || short(t.account.mint)
+  const reasons = t.reasons.join(' ')
+  const rent = t.action === 'swap' ? t.account.lamports : t.rent_lamports
   return (
-    <tr className={disabled ? 'disabled' : ''}>
-      <td className="check">
-        <input type="checkbox" disabled={disabled} checked={checked && !disabled} onChange={() => onToggle(t.account.pubkey)} />
-      </td>
-      <td>
+    <label className={disabled ? 'row disabled' : 'row'}>
+      <input type="checkbox" disabled={disabled} checked={checked && !disabled} onChange={() => onToggle(t.account.pubkey)} />
+      <span className="icon">
+        {label.slice(0, 1).toUpperCase()}
+        {t.market.image_url && (
+          <img src={t.market.image_url} alt="" loading="lazy" onError={(e) => e.currentTarget.remove()} />
+        )}
+      </span>
+      <span className="token">
         <a href={`https://www.geckoterminal.com/solana/tokens/${t.account.mint}`} target="_blank" rel="noreferrer">
-          <b>{label}</b>
+          {label}
         </a>
-        <div className="reasons">{t.reasons.join(' ')}</div>
-      </td>
-      <td className="num">{usd(t.market.value_usd)}</td>
-      <td className="num muted">{t.rent_lamports ? `+${sol(t.rent_lamports)}` : ''}</td>
-    </tr>
+        <span className="reason" title={reasons}>{reasons}</span>
+      </span>
+      <span className="num">{usd(t.market.value_usd)}</span>
+      <span className="num rent">{rent ? `+${sol(rent)}` : ''}</span>
+    </label>
   )
 }
