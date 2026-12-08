@@ -1,3 +1,4 @@
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -100,7 +101,23 @@ async def rpc_proxy(request: Request) -> Response:
     if any(not isinstance(c, dict) or c.get("method") not in RPC_PROXY_METHODS for c in calls):
         raise HTTPException(403, "RPC method not allowed")
     resp = await _service().rpc.forward(payload)
-    return Response(resp.content, status_code=resp.status_code, media_type="application/json")
+    try:
+        body = resp.json()
+    except ValueError:
+        return Response(resp.content, status_code=resp.status_code, media_type="application/json")
+    for item in body if isinstance(body, list) else [body]:
+        _explain_rpc_error(item)
+    return Response(json.dumps(body), status_code=resp.status_code, media_type="application/json")
+
+
+def _explain_rpc_error(item: object) -> None:
+    # web3.js only surfaces `error.message`; the reason (e.g. BlockhashNotFound) is in `error.data.err`.
+    err = item.get("error") if isinstance(item, dict) else None
+    data = err.get("data") if isinstance(err, dict) else None
+    reason = data.get("err") if isinstance(data, dict) else None
+    if reason:
+        reason = reason if isinstance(reason, str) else json.dumps(reason)
+        err["message"] = f"{err.get('message', 'RPC error')}: {reason}"
 
 
 if FRONTEND_DIST.is_dir():
