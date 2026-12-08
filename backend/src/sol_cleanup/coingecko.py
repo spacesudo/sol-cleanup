@@ -137,15 +137,40 @@ class CoinGecko:
             before = int(min(c[0] for c in candles))
         return max(highs) if highs else None
 
-    async def token_info(self, mint: str) -> Security | None:
+    async def token_data(self, mint: str) -> dict[str, Any] | None:
+        """Price, supply, market cap and FDV from /onchain/networks/solana/tokens/{address}."""
+        data = await self._cached(f"cg:token:{mint}", f"/onchain/networks/{NETWORK}/tokens/{mint}")
+        return ((data or {}).get("data") or {}).get("attributes")
+
+    async def token_info_raw(self, mint: str) -> dict[str, Any] | None:
         data = await self._cached(f"cg:info:{mint}", f"/onchain/networks/{NETWORK}/tokens/{mint}/info")
-        if not data:
-            return None
-        return parse_security(data["data"]["attributes"])
+        return ((data or {}).get("data") or {}).get("attributes")
+
+    async def token_info(self, mint: str) -> Security | None:
+        attrs = await self.token_info_raw(mint)
+        return parse_security(attrs) if attrs else None
+
+    async def token_pools_raw(self, mint: str) -> list[dict[str, Any]]:
+        data = await self._cached(f"cg:pools:{mint}", f"/onchain/networks/{NETWORK}/tokens/{mint}/pools")
+        return (data or {}).get("data") or []
 
     async def token_pools(self, mint: str) -> Liquidity:
-        data = await self._cached(f"cg:pools:{mint}", f"/onchain/networks/{NETWORK}/tokens/{mint}/pools")
-        return parse_pools((data or {}).get("data") or [])
+        return parse_pools(await self.token_pools_raw(mint))
+
+    async def top_holders(self, mint: str, count: int = 10) -> list[dict[str, Any]]:
+        """Largest holders from /onchain/networks/solana/tokens/{address}/top_holders."""
+        data = await self._cached(
+            f"cg:holders:{mint}", f"/onchain/networks/{NETWORK}/tokens/{mint}/top_holders", {"holders": count}
+        )
+        return ((data or {}).get("data") or {}).get("attributes", {}).get("holders") or []
+
+    async def holders_chart(self, mint: str, days: int = 30) -> list[tuple[str, int]]:
+        """Daily holder counts from /onchain/networks/solana/tokens/{address}/holders_chart."""
+        data = await self._cached(
+            f"cg:holders_chart:{mint}", f"/onchain/networks/{NETWORK}/tokens/{mint}/holders_chart", {"days": days}
+        )
+        rows = ((data or {}).get("data") or {}).get("attributes", {}).get("token_holders_list") or []
+        return [(r[0], int(r[1])) for r in rows if len(r) > 1 and r[1] is not None]
 
     async def token_prices(self, mints: list[str]) -> dict[str, float]:
         """Current USD prices from /onchain/simple/networks/solana/token_price/{addresses}."""

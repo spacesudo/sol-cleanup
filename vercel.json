@@ -12,6 +12,7 @@
   },
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index" },
-    { "source": "/w/(.*)", "destination": "/api/index" }
+    { "source": "/w/(.*)", "destination": "/api/index" },
+    { "source": "/t/(.*)", "destination": "/api/index" }
   ]
 }

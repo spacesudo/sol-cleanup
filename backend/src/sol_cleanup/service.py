@@ -5,7 +5,7 @@ from solders.pubkey import Pubkey
 
 from .autopsy import DEAD_CAUSES, _f, diagnose
 from .classify import WSOL_MINT, classify, holding_value_usd, rent_lamports
-from .coingecko import CoinGecko
+from .coingecko import CoinGecko, parse_pools
 from .config import Settings
 from .jupiter import USDC_DECIMALS, USDC_MINT, Jupiter, usdc_account
 from .models import (
@@ -13,15 +13,30 @@ from .models import (
     AutopsySummary,
     BuildResponse,
     Category,
+    ExitQuote,
+    Holder,
     MarketData,
+    PoolInfo,
     ReportSummary,
     SkippedAccount,
     TokenReport,
+    TokenXray,
     WalletAutopsy,
     WalletReport,
 )
 from .solana_rpc import SolanaRPC
 from .txbuilder import build_close_transactions, rent_fee
+from .xray import (
+    EXIT_SIZES_USD,
+    contract_checks,
+    exit_check,
+    holder_checks,
+    holders_change,
+    market_checks,
+    max_exit,
+    now_utc,
+    score_checks,
+)
 
 # SOL and stablecoins aren't junk; their PnL stays in the wallet totals but not in the token list.
 AUTOPSY_SKIP_MINTS = {WSOL_MINT, USDC_MINT, "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"}
@@ -33,6 +48,14 @@ def _pnl(stat: dict) -> float:
 
 async def _none() -> None:
     return None
+
+
+async def _safe(coro, default=None):
+    """Optional data: a failing upstream drops that section instead of the whole X-ray."""
+    try:
+        return await coro
+    except (httpx.HTTPError, RuntimeError, KeyError, ValueError):
+        return default
 
 
 def validate_pubkey(value: str) -> str:
@@ -126,6 +149,110 @@ class CleanupService:
         )
         await self.cg.cache.set(key, result.model_dump(mode="json"))
         return result
+
+    async def xray(self, mint: str) -> TokenXray:
+        validate_pubkey(mint)
+        key = f"xray:{mint}"
+        if hit := await self.cg.cache.get(key):
+            return TokenXray(**hit)
+        token, info, pools_raw, holders, chart, mint_info = await asyncio.gather(
+            self.cg.token_data(mint),
+            self.cg.token_info_raw(mint),
+            self.cg.token_pools_raw(mint),
+            _safe(self.cg.top_holders(mint), []),
+            _safe(self.cg.holders_chart(mint), []),
+            _safe(self.rpc.mint_info(mint)),
+        )
+        if not token:
+            raise ValueError("Coingecko has no data for this token.")
+        info = info or {}
+        liq = parse_pools(pools_raw)
+        price = _f(token.get("price_usd"))
+        peak, exits = await asyncio.gather(
+            _safe(self.cg.peak_price(liq.top_pool_address, mint)) if liq.top_pool_address else _none(),
+            self._exit_quotes(mint, price, int(token.get("decimals") or 0)),
+        )
+        from_peak = min(0.0, (price / peak - 1) * 100) if price and peak else None
+        change = holders_change(chart)
+        checks = [
+            *contract_checks(info, mint_info),
+            *holder_checks(info, change, self.s),
+            *market_checks(liq, _f(info.get("gt_score")), from_peak, now_utc(), self.s),
+        ]
+        if check := exit_check(exits):
+            checks.append(check)
+        score, grade, verdict = score_checks(checks)
+
+        attrs = [p.get("attributes") or {} for p in pools_raw]
+        top = max(attrs, key=lambda a: _f(a.get("reserve_in_usd")) or 0, default={})
+        tx = [(a.get("transactions") or {}).get("h24") or {} for a in attrs]
+        dist = (info.get("holders") or {}).get("distribution_percentage") or {}
+        result = TokenXray(
+            mint=mint,
+            name=token.get("name"),
+            symbol=token.get("symbol"),
+            image_url=token.get("image_url") if token.get("image_url") != "missing.png" else None,
+            price_usd=price,
+            market_cap_usd=_f(token.get("market_cap_usd")),
+            fdv_usd=_f(token.get("fdv_usd")),
+            price_change_h24_pct=_f((top.get("price_change_percentage") or {}).get("h24")),
+            peak_price_usd=peak,
+            from_peak_pct=from_peak,
+            liquidity_usd=liq.reserve_usd,
+            volume_h24_usd=liq.volume_h24_usd,
+            holder_count=(info.get("holders") or {}).get("count"),
+            holders_change_30d_pct=change,
+            distribution={k: v for k, raw in dist.items() if (v := _f(raw)) is not None},
+            buys_h24=sum(t.get("buys") or 0 for t in tx),
+            sells_h24=sum(t.get("sells") or 0 for t in tx),
+            buyers_h24=sum(t.get("buyers") or 0 for t in tx),
+            sellers_h24=sum(t.get("sellers") or 0 for t in tx),
+            score=score,
+            grade=grade,
+            verdict=verdict,
+            checks=checks,
+            exit=exits,
+            max_exit_usd=max_exit(exits),
+            top_holders=[
+                Holder(
+                    address=h["address"],
+                    label=h.get("label"),
+                    pct=_f(h.get("percentage")) or 0,
+                    value_usd=_f(h.get("value")),
+                )
+                for h in holders
+                if h.get("address")
+            ],
+            holders_chart=chart,
+            pools=[
+                PoolInfo(
+                    address=a.get("address") or "",
+                    name=a.get("name"),
+                    dex=(((p.get("relationships") or {}).get("dex") or {}).get("data") or {}).get("id"),
+                    reserve_usd=_f(a.get("reserve_in_usd")) or 0,
+                    volume_h24_usd=_f((a.get("volume_usd") or {}).get("h24")) or 0,
+                    created_at=a.get("pool_created_at"),
+                )
+                for p, a in zip(pools_raw, attrs, strict=True)
+            ][:5],
+        )
+        await self.cg.cache.set(key, result.model_dump(mode="json"))
+        return result
+
+    async def _exit_quotes(self, mint: str, price: float | None, decimals: int) -> list[ExitQuote]:
+        """Live Jupiter quotes for selling fixed USD sizes into USDC: the real cost of getting out."""
+        if not price or mint == USDC_MINT:
+            return []
+
+        async def one(size: float) -> ExitQuote:
+            amount = int(size / price * 10**decimals)
+            q = await _safe(self.jup.quote(mint, amount, self.s.swap_slippage_bps)) if amount else None
+            if not q:
+                return ExitQuote(size_usd=size)
+            got = int(q["outAmount"]) / 10**USDC_DECIMALS
+            return ExitQuote(size_usd=size, received_usd=got, loss_pct=max(0.0, (1 - got / size) * 100))
+
+        return list(await asyncio.gather(*(one(s) for s in EXIT_SIZES_USD)))
 
     async def _swap_fee_account(self) -> str:
         """Fee wallet's USDC account, or "" (no swap fee) if fees are off or it doesn't exist yet."""

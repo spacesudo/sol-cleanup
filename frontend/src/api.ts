@@ -77,6 +77,49 @@ export interface WalletAutopsy {
   attribution: string
 }
 
+export type CheckStatus = 'good' | 'warn' | 'bad' | 'unknown'
+
+export interface Check {
+  group: string
+  label: string
+  value: string
+  status: CheckStatus
+  detail: string | null
+  penalty: number
+}
+
+export interface TokenXray {
+  mint: string
+  name: string | null
+  symbol: string | null
+  image_url: string | null
+  price_usd: number | null
+  market_cap_usd: number | null
+  fdv_usd: number | null
+  price_change_h24_pct: number | null
+  peak_price_usd: number | null
+  from_peak_pct: number | null
+  liquidity_usd: number
+  volume_h24_usd: number
+  holder_count: number | null
+  holders_change_30d_pct: number | null
+  distribution: Record<string, number>
+  buys_h24: number
+  sells_h24: number
+  buyers_h24: number
+  sellers_h24: number
+  score: number
+  grade: string
+  verdict: string
+  checks: Check[]
+  exit: { size_usd: number; received_usd: number | null; loss_pct: number | null }[]
+  max_exit_usd: number | null
+  top_holders: { address: string; label: string | null; pct: number; value_usd: number | null }[]
+  holders_chart: [string, number][]
+  pools: { address: string; name: string | null; dex: string | null; reserve_usd: number; volume_h24_usd: number; created_at: string | null }[]
+  attribution: string
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(path, init)
   const body = await resp.json()
@@ -87,6 +130,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const fetchReport = (owner: string) => request<WalletReport>(`/api/wallet/${owner}/report`)
 
 export const fetchAutopsy = (owner: string) => request<WalletAutopsy>(`/api/wallet/${owner}/autopsy`)
+
+export const fetchXray = (mint: string) => request<TokenXray>(`/api/token/${mint}/xray`)
 
 export const buildCleanup = (owner: string, accounts: string[]) =>
   request<BuildResponse>('/api/cleanup/build', {

@@ -130,6 +130,76 @@ class WalletAutopsy(BaseModel):
     attribution: str = "Market data by CoinGecko (https://www.coingecko.com/en/api)"
 
 
+class CheckStatus(StrEnum):
+    GOOD = "good"
+    WARN = "warn"
+    BAD = "bad"
+    UNKNOWN = "unknown"
+
+
+class Check(BaseModel):
+    group: str
+    label: str
+    value: str
+    status: CheckStatus
+    detail: str | None = None
+    penalty: int = 0
+
+
+class ExitQuote(BaseModel):
+    size_usd: float
+    received_usd: float | None = None
+    loss_pct: float | None = None
+
+
+class Holder(BaseModel):
+    address: str
+    label: str | None = None
+    pct: float
+    value_usd: float | None = None
+
+
+class PoolInfo(BaseModel):
+    address: str
+    name: str | None = None
+    dex: str | None = None
+    reserve_usd: float = 0
+    volume_h24_usd: float = 0
+    created_at: str | None = None
+
+
+class TokenXray(BaseModel):
+    mint: str
+    name: str | None = None
+    symbol: str | None = None
+    image_url: str | None = None
+    price_usd: float | None = None
+    market_cap_usd: float | None = None
+    fdv_usd: float | None = None
+    price_change_h24_pct: float | None = None
+    peak_price_usd: float | None = None
+    from_peak_pct: float | None = None
+    liquidity_usd: float = 0
+    volume_h24_usd: float = 0
+    holder_count: int | None = None
+    holders_change_30d_pct: float | None = None
+    distribution: dict[str, float] = {}
+    buys_h24: int = 0
+    sells_h24: int = 0
+    buyers_h24: int = 0
+    sellers_h24: int = 0
+    score: int
+    grade: str
+    verdict: str
+    checks: list[Check]
+    exit: list[ExitQuote]
+    max_exit_usd: float | None = None
+    top_holders: list[Holder] = []
+    holders_chart: list[tuple[str, int]] = []
+    pools: list[PoolInfo] = []
+    attribution: str = "Market data by CoinGecko (https://www.coingecko.com/en/api)"
+
+
 class BuildRequest(BaseModel):
     owner: str
     accounts: list[str]
