@@ -32,8 +32,10 @@ export default function App() {
   const [result, setResult] = useState<Result | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const scan = useCallback(async (input: string) => {
+  // Only the ?scan= link from Autopsy may reuse a prefetched report; explicit scans always hit the chain.
+  const scan = useCallback(async (input: string, fresh = true) => {
     const owner = input.trim()
+    if (fresh) forgetReport(owner)
     setError(null)
     setResult(null)
     const show = (r: WalletReport) => {
@@ -62,7 +64,7 @@ export default function App() {
     const owner = new URLSearchParams(window.location.search).get('scan')
     if (owner) {
       setAddress(owner)
-      scan(owner)
+      scan(owner, false)
     }
   }, [scan])
 
@@ -116,7 +118,6 @@ export default function App() {
         if (closed.every((s) => s.ok)) res.rent += closePlan.rent_lamports
       }
       setResult(res)
-      forgetReport(owner)
       await scan(owner)
     } catch (e) {
       setError((e as Error).message)

@@ -7,12 +7,15 @@ declare global {
 }
 
 const TTL_MS = 5 * 60_000
+// Reports describe live token balances, so they go stale much sooner than PnL.
+const REPORT_TTL_MS = 60_000
 const inflight = new Map<string, Promise<unknown>>()
 
 function peek<T>(key: string): T | null {
   try {
     const hit = JSON.parse(sessionStorage.getItem(key) ?? 'null') as { at: number; data: T } | null
-    return hit && Date.now() - hit.at < TTL_MS ? hit.data : null
+    const ttl = key.startsWith('report:') ? REPORT_TTL_MS : TTL_MS
+    return hit && Date.now() - hit.at < ttl ? hit.data : null
   } catch {
     return null
   }
