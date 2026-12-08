@@ -15,6 +15,7 @@ from .models import (
     Category,
     ExitQuote,
     Holder,
+    Liquidity,
     MarketData,
     PoolInfo,
     ReportSummary,
@@ -22,7 +23,9 @@ from .models import (
     TokenReport,
     TokenXray,
     WalletAutopsy,
+    WalletBalance,
     WalletReport,
+    WalletTx,
 )
 from .solana_rpc import SolanaRPC
 from .txbuilder import build_close_transactions, rent_fee
@@ -48,6 +51,12 @@ def _pnl(stat: dict) -> float:
 
 async def _none() -> None:
     return None
+
+
+def _sol_value(balance: WalletBalance, sol_price: float | None) -> dict:
+    if sol_price is None:
+        return {}
+    return {"sol_usd": balance.sol * sol_price, "total_usd": balance.tokens_usd + balance.sol * sol_price}
 
 
 async def _safe(coro, default=None):
@@ -117,11 +126,14 @@ class CleanupService:
         totals, stats = await self.cg.wallet_pnl_pages(owner)
         stats = [x for x in stats if x.get("address") not in AUTOPSY_SKIP_MINTS]
         worst = [x for x in sorted(stats, key=_pnl)[: self.s.autopsy_max_tokens] if _pnl(x) < 0]
+        best = [x for x in sorted(stats, key=_pnl, reverse=True)[: self.s.autopsy_max_wins] if _pnl(x) > 0]
         mints = [x["address"] for x in worst]
-        prices, infos, pools = await asyncio.gather(
-            self.cg.token_prices(mints),
+        prices, infos, pools, balance, transactions = await asyncio.gather(
+            self.cg.token_prices([*mints, *(x["address"] for x in best), WSOL_MINT]),
             asyncio.gather(*(self.cg.token_info(m) for m in mints)),
             asyncio.gather(*(self.cg.token_pools(m) for m in mints)),
+            _safe(self._balance(owner)),
+            _safe(self._transactions(owner), []),
         )
         peaks = await asyncio.gather(
             *(
@@ -146,9 +158,28 @@ class CleanupService:
                 lost_to_dead_usd=-sum(t.pnl_usd for t in dead),
             ),
             tokens=tokens,
+            wins=[
+                diagnose(stat, None, Liquidity(), prices.get(stat["address"]), None, self.s).model_copy(
+                    update={"red_flags": []}
+                )
+                for stat in best
+            ],
+            balance=balance.model_copy(update=_sol_value(balance, prices.get(WSOL_MINT))) if balance else None,
+            transactions=transactions,
         )
         await self.cg.cache.set(key, result.model_dump(mode="json"))
         return result
+
+    async def _balance(self, owner: str) -> WalletBalance:
+        sol, balances = await asyncio.gather(self.rpc.sol_balance(owner), self.cg.wallet_balances(owner))
+        values = [v for b in balances.values() if (v := _f(b.get("value_usd")))]
+        return WalletBalance(sol=sol, tokens_usd=sum(values), token_count=len(balances), total_usd=sum(values))
+
+    async def _transactions(self, owner: str) -> list[WalletTx]:
+        return [
+            WalletTx(signature=t["signature"], block_time=t.get("blockTime"), ok=t.get("err") is None)
+            for t in await self.rpc.signatures(owner)
+        ]
 
     async def xray(self, mint: str) -> TokenXray:
         validate_pubkey(mint)

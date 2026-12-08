@@ -51,7 +51,15 @@ def diagnose(
     from_peak = (price / peak - 1) * 100 if price is not None and peak else None
 
     if pnl >= 0:
-        cause, verdict = Cause.WIN, f"Up {_usd(pnl)}."
+        cause = Cause.WIN
+        if not _f(stat.get("total_buy_usd")):
+            verdict = "Never bought: it arrived as an airdrop or transfer."
+        elif avg_buy and avg_sell:
+            verdict = f"Bought at {_usd(avg_buy)} on average, sold at {_usd(avg_sell)}."
+        elif avg_buy and price is not None:
+            verdict = f"Bought at {_usd(avg_buy)} on average, now {_usd(price)}."
+        else:
+            verdict = f"Up {_usd(pnl)}."
     elif unrealized is None:
         cause = Cause.SOLD_AT_LOSS
         verdict = (

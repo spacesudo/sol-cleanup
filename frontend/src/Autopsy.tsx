@@ -4,7 +4,7 @@ import { type Cause, type TokenAutopsy, type WalletAutopsy } from './api'
 import { getAutopsy, getReport, peekAutopsy, prefetch } from './cache'
 import Footer from './Footer'
 import Nav from './Nav'
-import { short, signedUsd, usd } from './format'
+import { ago, short, signedUsd, usd } from './format'
 
 const CAUSES: Record<Cause, string> = {
   rugged: 'Rugged',
@@ -77,7 +77,7 @@ export default function Autopsy() {
     : ''
 
   return (
-    <div className="page">
+    <div className="page wide">
       <Nav active="autopsy" />
 
       <section className={autopsy ? 'hero compact' : 'hero'}>
@@ -133,6 +133,26 @@ export default function Autopsy() {
             </div>
           </section>
 
+          {autopsy.balance && (
+            <section className="kpis three">
+              <div className="card kpi">
+                <span className="label">Wallet balance</span>
+                <b>{usd(autopsy.balance.total_usd)}</b>
+                <small>SOL and tokens, priced now</small>
+              </div>
+              <div className="card kpi">
+                <span className="label">SOL</span>
+                <b>{autopsy.balance.sol.toLocaleString(undefined, { maximumFractionDigits: 4 })} SOL</b>
+                <small>{usd(autopsy.balance.sol_usd)}</small>
+              </div>
+              <div className="card kpi">
+                <span className="label">Tokens</span>
+                <b>{usd(autopsy.balance.tokens_usd)}</b>
+                <small>{autopsy.balance.token_count} tokens held</small>
+              </div>
+            </section>
+          )}
+
           <section className="callout">
             <p>
               {s.dead ? (
@@ -155,14 +175,42 @@ export default function Autopsy() {
             </div>
           </section>
 
+          <div className="grid even">
           <section className="losses">
             <span className="label">Biggest losses</span>
             {autopsy.tokens.length ? (
               autopsy.tokens.map((t) => <Loss key={t.mint} t={t} />)
             ) : (
-              <p className="muted">No losing tokens found.</p>
+              <p className="muted pad">No losing tokens found.</p>
             )}
           </section>
+
+          <section className="losses">
+            <span className="label">Biggest wins</span>
+            {autopsy.wins.length ? (
+              autopsy.wins.map((t) => <Loss key={t.mint} t={t} />)
+            ) : (
+              <p className="muted pad">No winning tokens found.</p>
+            )}
+          </section>
+          </div>
+
+          {autopsy.transactions.length > 0 && (
+            <section className="losses">
+              <span className="label">Recent transactions</span>
+              {autopsy.transactions.map((tx) => (
+                <a key={tx.signature} className="tx" href={`https://solscan.io/tx/${tx.signature}`} target="_blank" rel="noreferrer">
+                  <span className={tx.ok ? 'dot sellable' : 'dot dead'} />
+                  <span className="sig">{tx.signature.slice(0, 20)}…{tx.signature.slice(-8)}</span>
+                  <span className="sub">{tx.ok ? '' : 'Failed · '}{tx.block_time ? ago(tx.block_time) : ''}</span>
+                  <span className="sub">Solscan ↗</span>
+                </a>
+              ))}
+              <a className="tx more" href={`https://solscan.io/account/${autopsy.owner}`} target="_blank" rel="noreferrer">
+                All transactions on Solscan ↗
+              </a>
+            </section>
+          )}
         </>
       )}
 
@@ -189,8 +237,8 @@ function Loss({ t }: { t: TokenAutopsy }) {
         )}
       </span>
       <span className="num">
-        <span className="neg">{signedUsd(t.pnl_usd)}</span>
-        <span className="sub">spent {usd(t.spent_usd)}</span>
+        <span className={t.pnl_usd < 0 ? 'neg' : 'pos'}>{signedUsd(t.pnl_usd)}</span>
+        <span className="sub">{t.spent_usd ? `spent ${usd(t.spent_usd)}` : 'airdrop'}</span>
       </span>
     </div>
   )

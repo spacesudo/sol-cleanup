@@ -97,3 +97,20 @@ async def test_peak_price_pages_past_six_months():
         assert await cg.peak_price("POOL", MINT) == 9
     assert route.call_count == 2
     assert route.calls[1].request.url.params["before_timestamp"] == str(recent[-1][0])
+
+
+def test_win_verdict_uses_average_prices(settings):
+    t = diagnose(
+        stat(realized="80", unrealized=None) | {"average_buy_price_usd": "0.5", "average_sell_price_usd": "2"},
+        None,
+        LIVE,
+        1,
+        None,
+        settings,
+    )
+    assert (t.cause, t.verdict) == (Cause.WIN, "Bought at $0.50 on average, sold at $2.00.")
+
+
+def test_airdrop_win(settings):
+    t = diagnose(stat(realized="80", unrealized=None) | {"total_buy_usd": "0"}, None, LIVE, 1, None, settings)
+    assert t.verdict == "Never bought: it arrived as an airdrop or transfer."
