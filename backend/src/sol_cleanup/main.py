@@ -17,17 +17,22 @@ from .solana_rpc import SolanaRPC
 FRONTEND_DIST = Path(__file__).resolve().parents[3] / "frontend" / "dist"
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
+def _make_service() -> tuple[CleanupService, httpx.AsyncClient, Cache]:
     s = get_settings()
     http = httpx.AsyncClient(timeout=30)
     cache = Cache(s.redis_url, s.cache_ttl_seconds)
-    app.state.service = CleanupService(
+    service = CleanupService(
         SolanaRPC(http, s.solana_rpc_url),
         CoinGecko(http, cache, s.coingecko_base_url, s.coingecko_api_key),
         Jupiter(http, s.jupiter_base_url),
         s,
     )
+    return service, http, cache
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.service, http, cache = _make_service()
     yield
     await http.aclose()
     await cache.close()
@@ -38,6 +43,9 @@ app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_origins, al
 
 
 def _service() -> CleanupService:
+    # Serverless runtimes (Vercel) may not run lifespan events.
+    if getattr(app.state, "service", None) is None:
+        app.state.service = _make_service()[0]
     return app.state.service
 
 
