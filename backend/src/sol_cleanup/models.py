@@ -123,10 +123,27 @@ class AutopsySummary(BaseModel):
     lost_to_dead_usd: float
 
 
+class WalletBalance(BaseModel):
+    sol: float
+    sol_usd: float | None = None
+    tokens_usd: float
+    token_count: int
+    total_usd: float
+
+
+class WalletTx(BaseModel):
+    signature: str
+    block_time: int | None = None
+    ok: bool
+
+
 class WalletAutopsy(BaseModel):
     owner: str
     summary: AutopsySummary
     tokens: list[TokenAutopsy]
+    wins: list[TokenAutopsy] = []
+    balance: WalletBalance | None = None
+    transactions: list[WalletTx] = []
     attribution: str = "Market data by CoinGecko (https://www.coingecko.com/en/api)"
 
 
