@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,8 +26,8 @@ class Settings(BaseSettings):
 
     # Fees go to FEE_WALLET; disabled when it's empty.
     fee_wallet: str = ""
-    rent_fee_bps: int = 1500
-    swap_fee_bps: int = 50
+    rent_fee_bps: int = Field(1500, ge=0, le=10_000)
+    swap_fee_bps: int = Field(50, ge=0, le=10_000)
 
     @property
     def active_rent_fee_bps(self) -> int:
