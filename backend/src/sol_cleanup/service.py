@@ -77,7 +77,7 @@ class CleanupService:
         if not self.s.active_swap_fee_bps:
             return ""
         account = usdc_account(self.s.fee_wallet)
-        return account if await self.rpc.account_exists(account) else ""
+        return account if await self.rpc.is_token_account(account) else ""
 
     async def _swap(self, owner: str, t: TokenReport, fee_account: str) -> tuple[str, float] | SkippedAccount:
         acct = t.account

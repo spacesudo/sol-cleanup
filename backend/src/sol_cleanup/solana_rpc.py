@@ -40,10 +40,10 @@ class SolanaRPC:
                 accounts.append(parse_token_account(item, program))
         return accounts
 
-    async def account_exists(self, pubkey: str) -> bool:
+    async def is_token_account(self, pubkey: str) -> bool:
         opts = {"encoding": "base64", "dataSlice": {"offset": 0, "length": 0}}
-        result = await self._call("getAccountInfo", [pubkey, opts])
-        return result["value"] is not None
+        value = (await self._call("getAccountInfo", [pubkey, opts]))["value"]
+        return value is not None and value["owner"] == TOKEN_PROGRAM
 
     async def latest_blockhash(self) -> str:
         result = await self._call("getLatestBlockhash", [{"commitment": "confirmed"}])

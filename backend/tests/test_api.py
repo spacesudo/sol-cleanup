@@ -45,7 +45,7 @@ ACCOUNTS = [
 def rpc_handler(request: httpx.Request) -> httpx.Response:
     body = request.read().decode()
     if "getAccountInfo" in body:
-        return httpx.Response(200, json={"result": {"value": {"lamports": 2_039_280}}})
+        return httpx.Response(200, json={"result": {"value": {"lamports": 2_039_280, "owner": TOKEN_PROGRAM}}})
     if "getLatestBlockhash" in body:
         return httpx.Response(
             200, json={"result": {"value": {"blockhash": "EkSnNWid2cvwEVnVx9aBqawnmiCNiDgp3gUdkDPTKN1N"}}}
