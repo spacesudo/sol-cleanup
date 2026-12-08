@@ -4,7 +4,7 @@ import { type Cause, type TokenAutopsy, type WalletAutopsy } from './api'
 import { getAutopsy, getReport, peekAutopsy, prefetch } from './cache'
 import Footer from './Footer'
 import Nav from './Nav'
-import { ago, short, signedUsd, usd } from './format'
+import { short, signedUsd, usd } from './format'
 
 const CAUSES: Record<Cause, string> = {
   rugged: 'Rugged',
@@ -25,6 +25,7 @@ export default function Autopsy() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [view, setView] = useState<'losses' | 'wins'>('losses')
 
   const open = useCallback((addr: string) => {
     window.history.pushState(null, '', `/w/${addr}`)
@@ -77,7 +78,7 @@ export default function Autopsy() {
     : ''
 
   return (
-    <div className="page wide">
+    <div className="page">
       <Nav active="autopsy" />
 
       <section className={autopsy ? 'hero compact' : 'hero'}>
@@ -175,42 +176,20 @@ export default function Autopsy() {
             </div>
           </section>
 
-          <div className="grid even">
           <section className="losses">
-            <span className="label">Biggest losses</span>
-            {autopsy.tokens.length ? (
-              autopsy.tokens.map((t) => <Loss key={t.mint} t={t} />)
-            ) : (
-              <p className="muted pad">No losing tokens found.</p>
+            <div className="seg" role="tablist">
+              <button type="button" role="tab" aria-selected={view === 'losses'} className={view === 'losses' ? 'on' : ''} onClick={() => setView('losses')}>
+                Biggest losses <span>{autopsy.tokens.length}</span>
+              </button>
+              <button type="button" role="tab" aria-selected={view === 'wins'} className={view === 'wins' ? 'on' : ''} onClick={() => setView('wins')}>
+                Biggest wins <span>{autopsy.wins.length}</span>
+              </button>
+            </div>
+            {(view === 'losses' ? autopsy.tokens : autopsy.wins).map((t) => <Loss key={t.mint} t={t} />)}
+            {!(view === 'losses' ? autopsy.tokens : autopsy.wins).length && (
+              <p className="muted pad">No {view === 'losses' ? 'losing' : 'winning'} tokens found.</p>
             )}
           </section>
-
-          <section className="losses">
-            <span className="label">Biggest wins</span>
-            {autopsy.wins.length ? (
-              autopsy.wins.map((t) => <Loss key={t.mint} t={t} />)
-            ) : (
-              <p className="muted pad">No winning tokens found.</p>
-            )}
-          </section>
-          </div>
-
-          {autopsy.transactions.length > 0 && (
-            <section className="losses">
-              <span className="label">Recent transactions</span>
-              {autopsy.transactions.map((tx) => (
-                <a key={tx.signature} className="tx" href={`https://solscan.io/tx/${tx.signature}`} target="_blank" rel="noreferrer">
-                  <span className={tx.ok ? 'dot sellable' : 'dot dead'} />
-                  <span className="sig">{tx.signature.slice(0, 20)}…{tx.signature.slice(-8)}</span>
-                  <span className="sub">{tx.ok ? '' : 'Failed · '}{tx.block_time ? ago(tx.block_time) : ''}</span>
-                  <span className="sub">Solscan ↗</span>
-                </a>
-              ))}
-              <a className="tx more" href={`https://solscan.io/account/${autopsy.owner}`} target="_blank" rel="noreferrer">
-                All transactions on Solscan ↗
-              </a>
-            </section>
-          )}
         </>
       )}
 

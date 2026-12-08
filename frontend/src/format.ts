@@ -12,7 +12,3 @@ export const age = (iso: string | null) => {
   const days = (Date.now() - new Date(iso).getTime()) / 86_400_000
   return days < 1 ? `${Math.max(1, Math.round(days * 24))}h` : days < 60 ? `${Math.round(days)}d` : days < 730 ? `${Math.round(days / 30)}mo` : `${(days / 365).toFixed(1)}y`
 }
-export const ago = (unix: number) => {
-  const s = Date.now() / 1000 - unix
-  return s < 3600 ? `${Math.max(1, Math.round(s / 60))}m ago` : s < 86_400 ? `${Math.round(s / 3600)}h ago` : s < 86_400 * 60 ? `${Math.round(s / 86_400)}d ago` : new Date(unix * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-}
