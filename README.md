@@ -58,6 +58,18 @@ For frontend development, run `npm run dev` in `frontend/` (port 5173, proxies `
 cd backend && uv run pytest && uv run ruff check .
 ```
 
+## Deploy to Vercel
+
+Live: https://sol-cleanup.vercel.app
+
+`vercel.json` builds `frontend/` as static files and serves FastAPI from `api/index.py` as a Python function (dependencies in `requirements.txt`); `/api/*` is rewritten to it.
+
+```bash
+vercel link
+vercel env add COINGECKO_API_KEY production
+vercel deploy --prod
+```
+
 ## API
 
 | Endpoint | Description |
