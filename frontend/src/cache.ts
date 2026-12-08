@@ -1,8 +1,9 @@
-import { fetchAutopsy, fetchReport, type WalletAutopsy, type WalletReport } from './api'
+import { fetchAutopsy, fetchReport, fetchXray, type TokenXray, type WalletAutopsy, type WalletReport } from './api'
 
 declare global {
   interface Window {
     __AUTOPSY__?: WalletAutopsy
+    __XRAY__?: TokenXray
   }
 }
 
@@ -46,9 +47,12 @@ function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
 }
 
 if (window.__AUTOPSY__) store(`autopsy:${window.__AUTOPSY__.owner}`, window.__AUTOPSY__)
+if (window.__XRAY__) store(`xray:${window.__XRAY__.mint}`, window.__XRAY__)
 
 export const peekReport = (owner: string) => peek<WalletReport>(`report:${owner}`)
 export const peekAutopsy = (owner: string) => peek<WalletAutopsy>(`autopsy:${owner}`)
+export const peekXray = (mint: string) => peek<TokenXray>(`xray:${mint}`)
+export const getXray = (mint: string) => cached(`xray:${mint}`, () => fetchXray(mint))
 export const getReport = (owner: string) => cached(`report:${owner}`, () => fetchReport(owner))
 export const getAutopsy = (owner: string) => cached(`autopsy:${owner}`, () => fetchAutopsy(owner))
 export const forgetReport = (owner: string) => {

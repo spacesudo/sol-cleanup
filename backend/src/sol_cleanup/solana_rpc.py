@@ -45,6 +45,20 @@ class SolanaRPC:
         value = (await self._call("getAccountInfo", [pubkey, opts]))["value"]
         return value is not None and value["owner"] == TOKEN_PROGRAM
 
+    async def mint_info(self, mint: str) -> dict[str, Any] | None:
+        """Owning token program and Token-2022 extensions of a mint."""
+        value = (await self._call("getAccountInfo", [mint, {"encoding": "jsonParsed"}]))["value"]
+        if not value:
+            return None
+        data = value.get("data")
+        info = data.get("parsed", {}).get("info", {}) if isinstance(data, dict) else {}
+        return {
+            "program": value["owner"],
+            "extensions": info.get("extensions") or [],
+            "mint_authority": bool(info.get("mintAuthority")) if "mintAuthority" in info else None,
+            "freeze_authority": bool(info.get("freezeAuthority")) if "freezeAuthority" in info else None,
+        }
+
     async def latest_blockhash(self) -> str:
         result = await self._call("getLatestBlockhash", [{"commitment": "confirmed"}])
         return result["value"]["blockhash"]

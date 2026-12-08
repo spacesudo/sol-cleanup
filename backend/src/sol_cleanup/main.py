@@ -13,8 +13,8 @@ from .cache import Cache
 from .coingecko import CoinGecko
 from .config import get_settings
 from .jupiter import Jupiter
-from .models import BuildRequest, BuildResponse, WalletAutopsy, WalletReport
-from .og import render_card
+from .models import BuildRequest, BuildResponse, TokenXray, WalletAutopsy, WalletReport
+from .og import render_card, render_token_card
 from .service import CleanupService, validate_pubkey
 from .solana_rpc import SolanaRPC
 
@@ -98,6 +98,17 @@ async def og_image(owner: str) -> Response:
     return Response(render_card(autopsy), media_type="image/png", headers={"cache-control": "public, max-age=600"})
 
 
+@app.get("/api/token/{mint}/xray")
+async def token_xray(mint: str) -> TokenXray:
+    return await _run(_service().xray(mint))
+
+
+@app.get("/api/og/t/{mint}.png")
+async def token_og_image(mint: str) -> Response:
+    xray = await _run(_service().xray(mint))
+    return Response(render_token_card(xray), media_type="image/png", headers={"cache-control": "public, max-age=600"})
+
+
 def _origin(request: Request) -> str:
     host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
     proto = request.headers.get("x-forwarded-proto") or ("http" if host.startswith(("localhost", "127.")) else "https")
@@ -112,31 +123,55 @@ async def _index_html() -> str:
         return (await http.get(f"{get_settings().public_url}/index.html")).text
 
 
-@app.get("/w/{owner:path}", response_class=HTMLResponse)
-async def share_page(owner: str, request: Request) -> HTMLResponse:
-    """The SPA's index.html with Open Graph tags (so shared links unfurl with the card) and the autopsy
-    already embedded as `window.__AUTOPSY__`, so the page renders without a loading step."""
-    origin = _origin(request)
+async def _spa_page(
+    address: str, request: Request, title: str, desc: str, image_path: str, var: str, load
+) -> HTMLResponse:
+    """The SPA's index.html with Open Graph tags (so shared links unfurl with the card) and the page's data
+    already embedded as `window.<var>`, so it renders without a loading step."""
     html = await _index_html()
     try:
-        validate_pubkey(owner)
+        validate_pubkey(address)
     except ValueError:
         return HTMLResponse(html)
-    title = escape(f"Wallet autopsy: {owner[:4]}…{owner[-4:]}")
-    desc = "Where the money went: dead tokens, rugs and red flags. Data by CoinGecko."
-    image = escape(f"{origin}/api/og/{owner}.png")
+    image = escape(f"{_origin(request)}{image_path}")
+    title = escape(title)
     meta = (
-        f'<meta property="og:title" content="{title}" /><meta property="og:description" content="{desc}" />'
-        f'<meta property="og:image" content="{image}" /><meta name="twitter:card" content="summary_large_image" />'
-        f'<meta name="twitter:image" content="{image}" />'
+        f'<title>{title}</title><meta property="og:title" content="{title}" />'
+        f'<meta property="og:description" content="{escape(desc)}" /><meta property="og:image" content="{image}" />'
+        f'<meta name="twitter:card" content="summary_large_image" /><meta name="twitter:image" content="{image}" />'
     )
     try:
-        autopsy = await _service().autopsy(owner)
-        data = autopsy.model_dump_json().replace("<", "\\u003c")
-        meta += f"<script>window.__AUTOPSY__={data}</script>"
+        data = (await load(address)).model_dump_json().replace("<", "\\u003c")
+        meta += f"<script>window.{var}={data}</script>"
     except (ValueError, httpx.HTTPError):
-        pass  # the page falls back to fetching /api/wallet/{owner}/autopsy itself
+        pass  # the page falls back to fetching the API itself
     return HTMLResponse(html.replace("</head>", f"{meta}</head>", 1))
+
+
+@app.get("/w/{owner:path}", response_class=HTMLResponse)
+async def share_page(owner: str, request: Request) -> HTMLResponse:
+    return await _spa_page(
+        owner,
+        request,
+        f"Wallet autopsy: {owner[:4]}…{owner[-4:]}",
+        "Where the money went: dead tokens, rugs and red flags. Data by CoinGecko.",
+        f"/api/og/{owner}.png",
+        "__AUTOPSY__",
+        _service().autopsy,
+    )
+
+
+@app.get("/t/{mint:path}", response_class=HTMLResponse)
+async def token_page(mint: str, request: Request) -> HTMLResponse:
+    return await _spa_page(
+        mint,
+        request,
+        f"Token X-ray: {mint[:4]}…{mint[-4:]}",
+        "Safety score, holder concentration, exit cost and red flags for any Solana token. Data by CoinGecko.",
+        f"/api/og/t/{mint}.png",
+        "__XRAY__",
+        _service().xray,
+    )
 
 
 @app.post("/api/cleanup/build")

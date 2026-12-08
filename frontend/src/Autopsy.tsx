@@ -83,7 +83,10 @@ export default function Autopsy() {
       <section className={autopsy ? 'hero compact' : 'hero'}>
         {!autopsy && (
           <>
-            <h1>Where did the money go?</h1>
+            <span className="eyebrow"><i />Wallet PnL from Coingecko onchain data</span>
+            <h1>
+              Where did the <span className="grad">money go?</span>
+            </h1>
             <p className="tagline">A loss-by-loss autopsy of any Solana wallet: rugs, dead tokens and red flags.</p>
           </>
         )}
@@ -94,6 +97,7 @@ export default function Autopsy() {
             if (address.trim()) open(address.trim())
           }}
         >
+<svg className="scan-icon" viewBox="0 0 24 24" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
           <input
             value={address}
             onChange={(e) => setAddress(e.target.value)}

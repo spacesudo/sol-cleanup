@@ -139,7 +139,10 @@ export default function App() {
       <section className={report ? 'hero compact' : 'hero'}>
         {!report && (
           <>
-            <h1>Clean up your Solana wallet.</h1>
+            <span className="eyebrow"><i />Non-custodial · you sign every transaction</span>
+            <h1>
+              Clean up your <span className="grad">Solana wallet.</span>
+            </h1>
             <p className="tagline">Find dead tokens, sell the dust, and get your rent back.</p>
           </>
         )}
@@ -150,6 +153,7 @@ export default function App() {
             if (address.trim()) scan(address)
           }}
         >
+<svg className="scan-icon" viewBox="0 0 24 24" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
           <input
             value={address}
             onChange={(e) => setAddress(e.target.value)}

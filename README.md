@@ -84,6 +84,19 @@ vercel deploy --prod
 
 Red flags (mint/freeze authority, honeypot, top-10 concentration, low GeckoTerminal score) are what Coingecko reports today, since the PnL endpoint has no buy dates. SOL and stablecoins are left out of the token list. `/api/og/{address}.png` renders the share card, and `/w/{address}` adds Open Graph tags so links unfurl on X.
 
+## Token X-ray
+
+`/t/{mint}` scores any Solana token from 0 to 100. Each check has a penalty; the score is 100 plus the penalties, and the verdict is the three worst findings in plain English.
+
+| Group | Checks | Source |
+| --- | --- | --- |
+| Contract | Honeypot, mint and freeze authority, Token-2022 permanent delegate, transfer fee, transfer hook, frozen default state, non-transferable | Mint account over RPC, Coingecko token info |
+| Holders | Top-10 share, developer share, holder count, 30-day holder change | Coingecko token info, `top_holders`, `holders_chart` |
+| Market | Liquidity, 24h volume, main pool age, distance from peak, GeckoTerminal score | Coingecko pools and OHLCV |
+| Exit | Slippage selling $100, $1k, $10k and $100k into USDC; largest sell under 2% loss | Live Jupiter quotes |
+
+`/api/og/t/{mint}.png` renders the share card, and `/t/{mint}` embeds the X-ray and Open Graph tags in the page.
+
 ## Fees
 
 Off by default. Set `FEE_WALLET` (a wallet that already holds SOL; transfers smaller than Solana's rent minimum to an unfunded address fail) to charge `RENT_FEE_BPS` (default 15%) of recovered rent, as a SOL transfer at the end of each close transaction, and `SWAP_FEE_BPS` (default 0.5%) on swaps via Jupiter's `platformFeeBps`. Swap fees are paid in USDC to the fee wallet's USDC token account; if that account doesn't exist yet, swaps run without a fee. The UI shows amounts after fees.
@@ -93,6 +106,7 @@ Off by default. Set `FEE_WALLET` (a wallet that already holds SOL; transfers sma
 | Endpoint | Description |
 |---|---|
 | `GET /api/wallet/{address}/report` | Classified list of every token account, with reasons and reclaimable rent |
+| `GET /api/token/{mint}/xray` | Token X-ray: score, checks, exit quotes, holders and pools |
 | `GET /api/wallet/{address}/autopsy` | PnL totals plus the worst losing tokens, each with a cause, verdict and red flags |
 | `GET /api/og/{address}.png` | 1200x630 share card for the autopsy |
 | `POST /api/cleanup/build` | Body `{"owner", "accounts": [token account pubkeys]}`. Returns unsigned base64 swap and close transactions, plus skipped accounts with reasons |
