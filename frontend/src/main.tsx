@@ -5,6 +5,7 @@ import { WalletModalProvider } from '@solana/wallet-adapter-react-ui'
 import '@solana/wallet-adapter-react-ui/styles.css'
 import './index.css'
 import App from './App.tsx'
+import Autopsy from './Autopsy.tsx'
 
 // Same-origin proxy: public RPCs reject sendTransaction from browsers.
 const RPC_URL = import.meta.env.VITE_SOLANA_RPC_URL || `${window.location.origin}/api/rpc`
@@ -14,7 +15,7 @@ createRoot(document.getElementById('root')!).render(
     <ConnectionProvider endpoint={RPC_URL}>
       <WalletProvider wallets={[]} autoConnect>
         <WalletModalProvider>
-          <App />
+          {window.location.pathname.startsWith('/w/') ? <Autopsy /> : <App />}
         </WalletModalProvider>
       </WalletProvider>
     </ConnectionProvider>

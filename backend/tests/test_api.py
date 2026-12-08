@@ -187,3 +187,50 @@ def test_build_charges_fees_when_fee_wallet_set(client, respx_mock, monkeypatch)
     assert json.loads(swap_req.content)["feeAccount"] == usdc_account(fee_wallet)
     report = client.get(f"/api/wallet/{OWNER}/report").json()
     assert (report["summary"]["rent_fee_bps"], report["summary"]["swap_fee_bps"]) == (1500, 50)
+
+
+def mock_autopsy(router: respx.MockRouter) -> None:
+    mock_upstreams(router)
+    router.get(f"{CG}/onchain/wallets/{OWNER}/pnl").respond(
+        json={
+            "data": {
+                "attributes": {
+                    "total_realized_pnl_usd": "-30",
+                    "total_unrealized_pnl_usd": "-90",
+                    "token_stats": [
+                        {"address": DEAD_MINT, "symbol": "DEAD", "realized_pnl_usd": "0", "unrealized_pnl_usd": "-90"},
+                        {"address": MINT, "symbol": "LIVE", "realized_pnl_usd": "-40", "unrealized_pnl_usd": None},
+                        {"address": "So11111111111111111111111111111111111111112", "realized_pnl_usd": "10"},
+                    ],
+                }
+            }
+        }
+    )
+
+
+@respx.mock(assert_all_mocked=True, assert_all_called=False)
+def test_autopsy(client, respx_mock):
+    mock_autopsy(respx_mock)
+    body = client.get(f"/api/wallet/{OWNER}/autopsy").json()
+    assert [(t["symbol"], t["cause"]) for t in body["tokens"]] == [("DEAD", "rugged"), ("LIVE", "sold_at_loss")]
+    assert body["summary"] == {
+        "realized_pnl_usd": -30,
+        "unrealized_pnl_usd": -90,
+        "tokens_traded": 2,
+        "winners": 0,
+        "losers": 2,
+        "dead": 1,
+        "lost_to_dead_usd": 90,
+    }
+
+
+@respx.mock(assert_all_mocked=True, assert_all_called=False)
+def test_og_image_and_share_page(client, respx_mock):
+    mock_autopsy(respx_mock)
+    img = client.get(f"/api/og/{OWNER}.png")
+    assert img.headers["content-type"] == "image/png"
+    assert img.content.startswith(b"\x89PNG")
+    if main.FRONTEND_DIST.joinpath("index.html").is_file():
+        html = client.get(f"/w/{OWNER}").text
+        assert f"/api/og/{OWNER}.png" in html
+        assert 'id="root"' in html
