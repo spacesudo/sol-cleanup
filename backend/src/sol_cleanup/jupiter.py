@@ -3,17 +3,15 @@ from typing import Any
 
 import httpx
 from solders.pubkey import Pubkey
+from solders.token.associated import get_associated_token_address
 
 USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
 USDC_DECIMALS = 6
-TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
-ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
 
 
 def usdc_account(owner: str) -> str:
     """Associated USDC token account of `owner`."""
-    seeds = [bytes(Pubkey.from_string(s)) for s in (owner, TOKEN_PROGRAM, USDC_MINT)]
-    return str(Pubkey.find_program_address(seeds, Pubkey.from_string(ATA_PROGRAM))[0])
+    return str(get_associated_token_address(Pubkey.from_string(owner), Pubkey.from_string(USDC_MINT)))
 
 
 class Jupiter:
