@@ -2,9 +2,16 @@ import asyncio
 from typing import Any
 
 import httpx
+from solders.pubkey import Pubkey
+from solders.token.associated import get_associated_token_address
 
 USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
 USDC_DECIMALS = 6
+
+
+def usdc_account(owner: str) -> str:
+    """Associated USDC token account of `owner`."""
+    return str(get_associated_token_address(Pubkey.from_string(owner), Pubkey.from_string(USDC_MINT)))
 
 
 class Jupiter:
@@ -22,31 +29,31 @@ class Jupiter:
             await asyncio.sleep(2**attempt)
         raise AssertionError("unreachable")
 
-    async def quote(self, input_mint: str, amount_raw: int, slippage_bps: int) -> dict[str, Any] | None:
-        resp = await self._request(
-            "GET",
-            "/quote",
-            params={
-                "inputMint": input_mint,
-                "outputMint": USDC_MINT,
-                "amount": amount_raw,
-                "slippageBps": slippage_bps,
-            },
-        )
+    async def quote(
+        self, input_mint: str, amount_raw: int, slippage_bps: int, platform_fee_bps: int = 0
+    ) -> dict[str, Any] | None:
+        params: dict[str, Any] = {
+            "inputMint": input_mint,
+            "outputMint": USDC_MINT,
+            "amount": amount_raw,
+            "slippageBps": slippage_bps,
+        }
+        if platform_fee_bps:
+            params["platformFeeBps"] = platform_fee_bps
+        resp = await self._request("GET", "/quote", params=params)
         if resp.status_code >= 400:
             return None
         return resp.json()
 
-    async def swap_transaction(self, owner: str, quote: dict[str, Any]) -> str:
-        resp = await self._request(
-            "POST",
-            "/swap",
-            json={
-                "userPublicKey": owner,
-                "quoteResponse": quote,
-                "dynamicComputeUnitLimit": True,
-                "wrapAndUnwrapSol": True,
-            },
-        )
+    async def swap_transaction(self, owner: str, quote: dict[str, Any], fee_account: str = "") -> str:
+        body: dict[str, Any] = {
+            "userPublicKey": owner,
+            "quoteResponse": quote,
+            "dynamicComputeUnitLimit": True,
+            "wrapAndUnwrapSol": True,
+        }
+        if fee_account:
+            body["feeAccount"] = fee_account
+        resp = await self._request("POST", "/swap", json=body)
         resp.raise_for_status()
         return resp.json()["swapTransaction"]

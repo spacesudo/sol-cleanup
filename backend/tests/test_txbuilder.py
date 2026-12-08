@@ -1,6 +1,7 @@
 import base64
 
 from solders.pubkey import Pubkey
+from solders.system_program import ID as SYSTEM_PROGRAM
 from solders.transaction import Transaction
 
 from sol_cleanup.models import Action
@@ -40,3 +41,27 @@ def test_packs_many_accounts_under_size_limit():
     assert len(packed) > 1
     assert all(len(base64.b64decode(tx)) <= MAX_TX_BYTES for tx, _ in packed)
     assert [pk for _, members in packed for pk in members] == [a.pubkey for a in accounts]
+
+
+FEE_WALLET = str(Pubkey.new_unique())
+
+
+def test_fee_transfer_appended_per_transaction():
+    accounts = _accounts(40)
+    packed = build_close_transactions(OWNER, [(a, Action.BURN_CLOSE) for a in accounts], BLOCKHASH, FEE_WALLET, 1500)
+    assert len(packed) > 1
+    for tx_b64, members in packed:
+        raw = base64.b64decode(tx_b64)
+        assert len(raw) <= MAX_TX_BYTES
+        tx = Transaction.from_bytes(raw)
+        last = tx.message.instructions[-1]
+        keys = tx.message.account_keys
+        assert keys[last.program_id_index] == SYSTEM_PROGRAM
+        assert keys[last.accounts[1]] == Pubkey.from_string(FEE_WALLET)
+        assert int.from_bytes(last.data[4:12], "little") == len(members) * 2_039_280 * 1500 // 10_000
+
+
+def test_no_fee_without_wallet():
+    [(tx_b64, _)] = build_close_transactions(OWNER, [(make_account(amount=0), Action.CLOSE)], BLOCKHASH, "", 1500)
+    tx = Transaction.from_bytes(base64.b64decode(tx_b64))
+    assert [ix.data for ix in tx.message.instructions] == [bytes([CLOSE_ACCOUNT])]

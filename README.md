@@ -70,6 +70,10 @@ vercel env add COINGECKO_API_KEY production
 vercel deploy --prod
 ```
 
+## Fees
+
+Off by default. Set `FEE_WALLET` (a wallet that already holds SOL; transfers smaller than Solana's rent minimum to an unfunded address fail) to charge `RENT_FEE_BPS` (default 15%) of recovered rent, as a SOL transfer at the end of each close transaction, and `SWAP_FEE_BPS` (default 0.5%) on swaps via Jupiter's `platformFeeBps`. Swap fees are paid in USDC to the fee wallet's USDC token account; if that account doesn't exist yet, swaps run without a fee. The UI shows amounts after fees.
+
 ## API
 
 | Endpoint | Description |

@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +23,19 @@ class Settings(BaseSettings):
     max_top10_holder_pct: float = 70
     max_quote_gap_pct: float = 5
     swap_slippage_bps: int = 100
+
+    # Fees go to FEE_WALLET; disabled when it's empty.
+    fee_wallet: str = ""
+    rent_fee_bps: int = Field(1500, ge=0, le=10_000)
+    swap_fee_bps: int = Field(50, ge=0, le=10_000)
+
+    @property
+    def active_rent_fee_bps(self) -> int:
+        return self.rent_fee_bps if self.fee_wallet else 0
+
+    @property
+    def active_swap_fee_bps(self) -> int:
+        return self.swap_fee_bps if self.fee_wallet else 0
 
 
 @lru_cache

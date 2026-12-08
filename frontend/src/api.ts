@@ -27,6 +27,8 @@ export interface WalletReport {
     reclaimable_rent_lamports: number
     sellable_value_usd: number
     spent_on_dead_usd: number
+    rent_fee_bps: number
+    swap_fee_bps: number
   }
   attribution: string
 }
@@ -39,6 +41,7 @@ export interface BuildResponse {
   skipped: { account: string; reason: string }[]
   expected_usdc: number
   rent_lamports: number
+  fee_lamports: number
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

@@ -77,6 +77,8 @@ class ReportSummary(BaseModel):
     reclaimable_rent_lamports: int
     sellable_value_usd: float
     spent_on_dead_usd: float
+    rent_fee_bps: int = 0
+    swap_fee_bps: int = 0
 
 
 class WalletReport(BaseModel):
@@ -103,4 +105,5 @@ class BuildResponse(BaseModel):
     close_accounts: list[str]
     skipped: list[SkippedAccount]
     expected_usdc: float
-    rent_lamports: int
+    rent_lamports: int  # net of fee_lamports
+    fee_lamports: int = 0
