@@ -1,0 +1,53 @@
+import { fetchAutopsy, fetchReport, type WalletAutopsy, type WalletReport } from './api'
+
+declare global {
+  interface Window {
+    __AUTOPSY__?: WalletAutopsy
+  }
+}
+
+const TTL_MS = 5 * 60_000
+const inflight = new Map<string, Promise<unknown>>()
+
+function peek<T>(key: string): T | null {
+  try {
+    const hit = JSON.parse(sessionStorage.getItem(key) ?? 'null') as { at: number; data: T } | null
+    return hit && Date.now() - hit.at < TTL_MS ? hit.data : null
+  } catch {
+    return null
+  }
+}
+
+function store(key: string, data: unknown) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), data }))
+  } catch {
+    // storage full or disabled: just skip caching
+  }
+}
+
+function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const hit = peek<T>(key)
+  if (hit) return Promise.resolve(hit)
+  let p = inflight.get(key) as Promise<T> | undefined
+  if (!p) {
+    p = load()
+      .then((data) => {
+        store(key, data)
+        return data
+      })
+      .finally(() => inflight.delete(key))
+    inflight.set(key, p)
+  }
+  return p
+}
+
+if (window.__AUTOPSY__) store(`autopsy:${window.__AUTOPSY__.owner}`, window.__AUTOPSY__)
+
+export const peekReport = (owner: string) => peek<WalletReport>(`report:${owner}`)
+export const peekAutopsy = (owner: string) => peek<WalletAutopsy>(`autopsy:${owner}`)
+export const getReport = (owner: string) => cached(`report:${owner}`, () => fetchReport(owner))
+export const getAutopsy = (owner: string) => cached(`autopsy:${owner}`, () => fetchAutopsy(owner))
+export const forgetReport = (owner: string) => sessionStorage.removeItem(`report:${owner}`)
+/** Warm the cache in the background so the next page opens instantly. */
+export const prefetch = (p: Promise<unknown>) => void p.catch(() => {})

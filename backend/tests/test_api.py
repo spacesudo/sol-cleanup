@@ -232,3 +232,4 @@ def test_og_image_and_share_page(client, respx_mock):
         html = client.get(f"/w/{OWNER}").text
         assert f"/api/og/{OWNER}.png" in html
         assert 'id="root"' in html
+        assert 'window.__AUTOPSY__={"owner":"' + OWNER in html

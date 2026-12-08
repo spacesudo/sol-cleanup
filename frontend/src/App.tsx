@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useConnection, useWallet } from '@solana/wallet-adapter-react'
-import { buildCleanup, fetchReport, type Category, type TokenReport, type WalletReport } from './api'
+import { buildCleanup, type Category, type TokenReport, type WalletReport } from './api'
+import { forgetReport, getAutopsy, getReport, peekReport, prefetch } from './cache'
 import { signAndSend } from './cleanup'
 import Footer from './Footer'
 import Nav from './Nav'
@@ -31,16 +32,22 @@ export default function App() {
   const [result, setResult] = useState<Result | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const scan = useCallback(async (owner: string) => {
-    setBusy(true)
+  const scan = useCallback(async (input: string) => {
+    const owner = input.trim()
     setError(null)
     setResult(null)
-    setStatus('Scanning wallet with Coingecko data…')
-    try {
-      const r = await fetchReport(owner.trim())
+    const show = (r: WalletReport) => {
       setReport(r)
       const on = new Set(SECTIONS.filter((s) => s.defaultOn).map((s) => s.category))
       setSelected(new Set(r.tokens.filter((t) => on.has(t.category) && t.action !== 'none').map((t) => t.account.pubkey)))
+      prefetch(getAutopsy(owner))
+    }
+    const hit = peekReport(owner)
+    if (hit) return show(hit)
+    setBusy(true)
+    setStatus('Scanning wallet with Coingecko data…')
+    try {
+      show(await getReport(owner))
     } catch (e) {
       setReport(null)
       setSelected(new Set())
@@ -109,6 +116,7 @@ export default function App() {
         if (closed.every((s) => s.ok)) res.rent += closePlan.rent_lamports
       }
       setResult(res)
+      forgetReport(owner)
       await scan(owner)
     } catch (e) {
       setError((e as Error).message)

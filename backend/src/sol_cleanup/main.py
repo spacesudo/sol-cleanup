@@ -114,7 +114,8 @@ async def _index_html() -> str:
 
 @app.get("/w/{owner:path}", response_class=HTMLResponse)
 async def share_page(owner: str, request: Request) -> HTMLResponse:
-    """The SPA's index.html, plus Open Graph tags so shared autopsy links unfurl with the card."""
+    """The SPA's index.html with Open Graph tags (so shared links unfurl with the card) and the autopsy
+    already embedded as `window.__AUTOPSY__`, so the page renders without a loading step."""
     origin = _origin(request)
     html = await _index_html()
     try:
@@ -129,6 +130,12 @@ async def share_page(owner: str, request: Request) -> HTMLResponse:
         f'<meta property="og:image" content="{image}" /><meta name="twitter:card" content="summary_large_image" />'
         f'<meta name="twitter:image" content="{image}" />'
     )
+    try:
+        autopsy = await _service().autopsy(owner)
+        data = autopsy.model_dump_json().replace("<", "\\u003c")
+        meta += f"<script>window.__AUTOPSY__={data}</script>"
+    except (ValueError, httpx.HTTPError):
+        pass  # the page falls back to fetching /api/wallet/{owner}/autopsy itself
     return HTMLResponse(html.replace("</head>", f"{meta}</head>", 1))
 
 
